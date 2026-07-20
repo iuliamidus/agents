@@ -1,0 +1,105 @@
+import { z } from "zod";
+
+// Shared value objects used across events, products, policies and audit records.
+// Everything downstream (agents, guardian, emitter, renderers) imports from here
+// so a field only ever has one definition. SCHEMA-FIRST: add here, never inline.
+
+// Every agent, gateway, or system component that can author an event.
+export const Actor = z.enum([
+  "scout",
+  "analyst",
+  "guardian",
+  "treasurer",
+  "concierge",
+  "human",
+  "system",
+]);
+export type Actor = z.infer<typeof Actor>;
+
+// Money is stored as an integer count of minor units (pence, cents) plus an
+// ISO-4217 currency, never a float — money math on floats is a bug factory.
+export const Money = z.object({
+  amount_minor: z.number().int(),
+  currency: z.string().length(3),
+});
+export type Money = z.infer<typeof Money>;
+
+// Where a piece of catalog data came from — carried so both renderers (and any
+// auditor) can trace a candidate back to the exact page it was ingested from.
+export const Provenance = z.object({
+  source_id: z.string(),
+  url: z.string().url().nullable(),
+  fetched_at: z.string().datetime(),
+});
+export type Provenance = z.infer<typeof Provenance>;
+
+// The rails a payment can settle over. `acp` = Stripe ACP checkout,
+// `card` = single-use Stripe Issuing virtual card (W7).
+export const Rail = z.enum(["acp", "card"]);
+export type Rail = z.infer<typeof Rail>;
+
+// A catalog item as the agents pass it around. `provenance` is required so no
+// candidate can enter the pipeline without a traceable origin.
+export const ProductRef = z.object({
+  product_id: z.string(),
+  title: z.string(),
+  price: Money,
+  merchant: z.string(),
+  url: z.string().url().nullable(),
+  provenance: Provenance,
+});
+export type ProductRef = z.infer<typeof ProductRef>;
+
+// The structured intent extracted from a free-text brief (emitted in brief.parsed).
+export const Intent = z.object({
+  item: z.string(),
+  constraints: z.array(z.string()),
+  budget: Money.nullable(),
+  preferences: z.array(z.string()),
+});
+export type Intent = z.infer<typeof Intent>;
+
+// A single weighted criterion the Analyst scores candidates against.
+export const Criterion = z.object({
+  name: z.string(),
+  weight: z.number(),
+});
+export type Criterion = z.infer<typeof Criterion>;
+
+// The seven Guardian controls, evaluated on every payment-touching action.
+// The first six are the commodity spend controls; stale_quote_guard is the
+// differentiator (block if price/availability moved since Scout's quote).
+export const GuardianRule = z.enum([
+  "per_transaction_cap",
+  "session_budget",
+  "velocity_limit",
+  "merchant_allowlist",
+  "category_rules",
+  "approval_threshold",
+  "stale_quote_guard",
+]);
+export type GuardianRule = z.infer<typeof GuardianRule>;
+
+// Per-rule verdict. `not_applicable` keeps the record complete: every rule
+// appears in every evaluation, even when it had nothing to say.
+export const RuleVerdict = z.enum(["pass", "fail", "needs_approval", "not_applicable"]);
+export type RuleVerdict = z.infer<typeof RuleVerdict>;
+
+// The combined outcome of an evaluation, after folding all rule verdicts together.
+export const Decision = z.enum(["allow", "deny", "needs_approval"]);
+export type Decision = z.infer<typeof Decision>;
+
+// The proposed action a Guardian evaluation is about. `quote` is the basis the
+// stale-quote guard re-validates against at decision time.
+export const ProposedAction = z.object({
+  kind: z.literal("checkout"),
+  product_id: z.string(),
+  merchant: z.string(),
+  amount: Money,
+  rail: Rail,
+  quote: z.object({
+    quoted_amount: Money,
+    quoted_at: z.string().datetime(),
+  }),
+});
+export type ProposedAction = z.infer<typeof ProposedAction>;

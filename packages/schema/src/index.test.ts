@@ -1,22 +1,221 @@
 import { describe, expect, it } from "vitest";
-import { validateEvent } from "./index.js";
+import { eventSchemas, validateEvent } from "./index.js";
+
+// Envelope fields every valid sample below shares.
+const base = { run_id: "run_1", seq: 0, ts: "2026-07-20T10:00:00.000Z" };
+const money = { amount_minor: 4999, currency: "GBP" };
+const provenance = {
+  source_id: "acme-shopify",
+  url: "https://acme.example/p/1",
+  fetched_at: "2026-07-20T09:59:00.000Z",
+};
+const productRef = {
+  product_id: "p1",
+  title: "Kettle",
+  price: money,
+  merchant: "acme",
+  url: "https://acme.example/p/1",
+  provenance,
+};
+const action = {
+  kind: "checkout",
+  product_id: "p1",
+  merchant: "acme",
+  amount: money,
+  rail: "acp",
+  quote: { quoted_amount: money, quoted_at: "2026-07-20T09:59:30.000Z" },
+};
+
+// One valid, fully-populated sample per registry event. If a new event type is
+// added without a sample here, the "every registry type has a sample" test fails.
+const samples: Record<string, unknown> = {
+  "run.created": {
+    ...base,
+    actor: "system",
+    type: "run.created",
+    payload: { brief_text: "buy a kettle under £50" },
+  },
+  "brief.parsed": {
+    ...base,
+    actor: "system",
+    type: "brief.parsed",
+    payload: {
+      intent: {
+        item: "kettle",
+        constraints: ["under £50"],
+        budget: money,
+        preferences: ["fast boil"],
+      },
+    },
+  },
+  "scout.source_queried": {
+    ...base,
+    actor: "scout",
+    type: "scout.source_queried",
+    payload: {
+      source_id: "acme-shopify",
+      source_type: "shopify",
+      query: "kettle",
+      result_count: 12,
+    },
+  },
+  "scout.candidate_added": {
+    ...base,
+    actor: "scout",
+    type: "scout.candidate_added",
+    payload: { candidate: productRef },
+  },
+  "analyst.shortlisted": {
+    ...base,
+    actor: "analyst",
+    type: "analyst.shortlisted",
+    payload: {
+      criteria: [{ name: "price", weight: 0.6 }],
+      shortlisted: [{ product_id: "p1", title: "Kettle", score: 0.8 }],
+    },
+  },
+  "analyst.decided": {
+    ...base,
+    actor: "analyst",
+    type: "analyst.decided",
+    payload: {
+      chosen: {
+        product_id: "p1",
+        title: "Kettle",
+        price: money,
+        merchant: "acme",
+        url: "https://acme.example/p/1",
+        score: 0.8,
+      },
+      rationale: "Cheapest fast-boil model within budget.",
+      criteria: [{ name: "price", weight: 0.6 }],
+      alternatives_rejected: [
+        {
+          product_id: "p2",
+          title: "Pricier Kettle",
+          price: { amount_minor: 6999, currency: "GBP" },
+          score: 0.5,
+          reason: "over budget",
+        },
+      ],
+    },
+  },
+  "guardian.evaluated": {
+    ...base,
+    actor: "guardian",
+    type: "guardian.evaluated",
+    payload: {
+      action,
+      policy_version: "policy-2026-07-01",
+      rules: [
+        { rule: "per_transaction_cap", version: "1", verdict: "pass", detail: "£49.99 < £100 cap" },
+        {
+          rule: "stale_quote_guard",
+          version: "1",
+          verdict: "pass",
+          detail: "price unchanged since quote",
+        },
+      ],
+      verdict: "allow",
+    },
+  },
+  "approval.requested": {
+    ...base,
+    actor: "concierge",
+    type: "approval.requested",
+    payload: {
+      approval_id: "ap1",
+      reason: "over £500 threshold",
+      action,
+      triggered_by: "approval_threshold",
+      channel: "dashboard",
+      expires_at: "2026-07-20T10:10:00.000Z",
+    },
+  },
+  "approval.granted": {
+    ...base,
+    actor: "human",
+    type: "approval.granted",
+    payload: { approval_id: "ap1", approver: "iulia", channel: "dashboard", note: null },
+  },
+  "approval.denied": {
+    ...base,
+    actor: "human",
+    type: "approval.denied",
+    payload: { approval_id: "ap1", approver: "iulia", channel: "dashboard", reason: "not needed" },
+  },
+  "treasurer.checkout_created": {
+    ...base,
+    actor: "treasurer",
+    type: "treasurer.checkout_created",
+    payload: {
+      checkout_session_id: "cs1",
+      product_id: "p1",
+      merchant: "acme",
+      amount: money,
+      rail: "acp",
+    },
+  },
+  "treasurer.payment_authorized": {
+    ...base,
+    actor: "treasurer",
+    type: "treasurer.payment_authorized",
+    payload: { checkout_session_id: "cs1", payment_id: "pi1", amount: money, rail: "acp" },
+  },
+  "run.completed": {
+    ...base,
+    actor: "system",
+    type: "run.completed",
+    payload: { outcome: "purchased", product_id: "p1", amount: money },
+  },
+  "run.blocked": {
+    ...base,
+    actor: "system",
+    type: "run.blocked",
+    payload: { reason: "cap exceeded", blocked_by: "guardian", rule: "per_transaction_cap" },
+  },
+};
 
 describe("validateEvent", () => {
   it("rejects non-object input", () => {
-    const result = validateEvent("nope");
-    expect(result.ok).toBe(false);
+    expect(validateEvent("nope").ok).toBe(false);
   });
 
   it("rejects input without a type field", () => {
-    const result = validateEvent({ payload: {} });
-    expect(result).toEqual({ ok: false, error: "missing type" });
+    expect(validateEvent({ payload: {} })).toEqual({ ok: false, error: "missing type" });
   });
 
-  it("rejects unknown event types (registry is empty in W1 session 1)", () => {
-    const result = validateEvent({ type: "run.created" });
+  it("rejects unknown event types", () => {
+    const result = validateEvent({ type: "does.not.exist" });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error).toMatch(/unknown event type/);
+    if (!result.ok) expect(result.error).toMatch(/unknown event type/);
+  });
+
+  it("has a sample for every registered event type", () => {
+    expect(Object.keys(samples).sort()).toEqual(Object.keys(eventSchemas).sort());
+  });
+
+  it.each(Object.keys(eventSchemas))("round-trips a valid %s event", (type) => {
+    const result = validateEvent(samples[type]);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.type).toBe(type);
+      expect(result.event).toEqual(samples[type]);
     }
+  });
+
+  it.each(Object.keys(eventSchemas))("rejects a %s event with a missing payload", (type) => {
+    const { payload, ...noPayload } = samples[type] as { payload: unknown };
+    expect(validateEvent(noPayload).ok).toBe(false);
+  });
+
+  it("rejects an event whose actor does not match its type", () => {
+    const wrongActor = { ...(samples["guardian.evaluated"] as object), actor: "scout" };
+    expect(validateEvent(wrongActor).ok).toBe(false);
+  });
+
+  it("rejects a negative seq (envelope constraint)", () => {
+    const badSeq = { ...(samples["run.created"] as object), seq: -1 };
+    expect(validateEvent(badSeq).ok).toBe(false);
   });
 });
