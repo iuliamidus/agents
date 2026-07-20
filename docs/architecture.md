@@ -23,7 +23,7 @@ flowchart TB
             treasurer["Treasurer<br/>checkout executor"]
             concierge["Concierge<br/>human-in-the-loop"]
         end
-        guardian["Guardian gateway<br/>6 controls + audit record<br/>(packages/guardian)"]
+        guardian["Guardian gateway<br/>7 checks + audit record<br/>(6 standard + stale-quote guard)<br/>(packages/guardian)"]
         merchant["ACP merchant endpoints<br/>checkout create / retrieve / complete"]
         ingest["Catalog ingestion<br/>CatalogSource adapters → Product"]
         emitter["Event emitter<br/>→ SSE /events stream"]
@@ -87,3 +87,42 @@ already in the event stream the console can render, scope has drifted and the
 build stops until the data moves into the shared schema. This keeps the charming
 demo and the enterprise artifact provably in sync — they are two views of one
 source of truth, never two implementations that can diverge.
+
+## Happy-path event flow (one purchase)
+
+The canonical event lifecycle for a brief that completes without escalation.
+Every event shares the envelope `{ run_id, seq, ts, actor, type, payload }` and
+is validated against `packages/schema` before it reaches the stream, the DB, or
+either renderer.
+
+1. `run.created` (system) — the brief text enters the system.
+2. `brief.parsed` (system) — free text → structured `Intent` (item, constraints, budget, preferences).
+3. `scout.source_queried` (scout) — one per catalog source consulted.
+4. `scout.candidate_added` (scout) — one per discovered `ProductRef`, each carrying provenance.
+5. `analyst.shortlisted` (analyst) — scored candidates against weighted criteria.
+6. `analyst.decided` (analyst) — the choice, its rationale, and every `alternatives_rejected` with a reason.
+7. `guardian.evaluated` (guardian) — the gateway verdict; see the sequence below.
+8. `treasurer.checkout_created` (treasurer) — ACP checkout session opened for the approved action.
+9. `treasurer.payment_authorized` (treasurer) — payment authorized on the chosen rail (`acp` or `card`).
+10. `run.completed` (system) — terminal success.
+
+Escalation branch: when the Guardian verdict is `needs_approval`, the run pauses
+after step 7 and emits `approval.requested` (concierge) → `approval.granted` or
+`approval.denied` (human) before continuing or ending in `run.blocked`. A `deny`
+verdict skips straight to `run.blocked` (system) with the tripped rule recorded.
+
+## Guardian evaluation sequence
+
+Every payment-touching action passes through the Guardian in a fixed order. This
+is the six-step sequence behind a single `guardian.evaluated` event:
+
+1. **Receive** the proposed action — what, how much, from whom, and against which quote (`ProposedAction`).
+2. **Run all seven checks** against it: per-transaction cap · session budget · velocity limit · merchant allowlist · category rules · tiered approval threshold (auto/notify/require-human) · stale-quote guard. The first six are the commodity spend controls; the stale-quote guard (block if price/availability moved >X% since Scout's quote) is the differentiator.
+3. **Combine** the individual verdicts into one decision: `allow`, `deny`, or `needs_approval`.
+4. **Escalate if `needs_approval`** — pause the run and hand off to the Concierge (dashboard queue now; ElevenLabs voice call in W10).
+5. **Write the record** — every rule checked, each individual verdict, the rule version, and the final outcome, as an append-only audit record.
+6. **Emit `guardian.evaluated`** — the one event both the console (verdict table) and the house (the door opens, or the Guardian refuses to open it) render from.
+
+The record is complete by construction: all seven rules appear in every
+evaluation, using `not_applicable` when a rule had nothing to say, so the audit
+trail never has to explain a silent gap.
