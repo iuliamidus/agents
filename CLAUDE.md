@@ -3,6 +3,10 @@
 Companion to `agent_house_project_brief.md`. The brief says *what*; this says *how*, weekend by weekend, with paste-ready prompts. Docs references: https://docs.claude.com/en/docs/claude-code/overview
 
 ---
+## Source docs
+Read docs/brief.md and docs/playbook.md for full context before planning any
+weekend's work. docs/decisions.md is the running decision log — append to it,
+never rewrite history.
 
 ## Part 0 — One-time setup (~2 hrs, do this week, before W1)
 
