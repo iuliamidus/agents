@@ -1,0 +1,12 @@
+node_modules
+.next
+dist
+data/
+.env
+.env.local
+*.local
+apps/*/tsconfig.tsbuildinfo
+**/*.tsbuildinfo
+.turbo
+.DS_Store
+coverage

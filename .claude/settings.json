@@ -14,15 +14,7 @@
       "Bash(git status*)",
       "Bash(git log*)"
     ],
-    "ask": [
-      "Bash(git push*)",
-      "Bash(pnpm add*)",
-      "Bash(pnpm install*)",
-      "Bash(fly*)"
-    ],
-    "deny": [
-      "Read(.env)",
-      "Read(./.env)"
-    ]
+    "ask": ["Bash(git push*)", "Bash(pnpm add*)", "Bash(pnpm install*)", "Bash(fly*)"],
+    "deny": ["Read(.env)", "Read(./.env)"]
   }
 }
