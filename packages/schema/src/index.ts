@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { type EventTypeName, eventSchemas } from "./events.js";
 
 export * from "./primitives.js";
+export * from "./products.js";
 export { Event, eventSchemas } from "./events.js";
 export type { EventTypeName } from "./events.js";
 
