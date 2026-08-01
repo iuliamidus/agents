@@ -1,20 +1,8 @@
 import { serve } from "@hono/node-server";
-import { Hono } from "hono";
-import { streamSSE } from "hono/streaming";
+import { createApp } from "./app.js";
+import { createDb } from "./db.js";
 
-const app = new Hono();
-
-app.get("/healthz", (c) => c.json({ ok: true }));
-
-app.get("/events", (c) =>
-  streamSSE(c, async (stream) => {
-    await stream.writeSSE({ event: "hello", data: JSON.stringify({ ready: true }) });
-    while (!stream.aborted) {
-      await stream.sleep(15_000);
-      await stream.writeSSE({ event: "heartbeat", data: JSON.stringify({ ts: Date.now() }) });
-    }
-  }),
-);
+const app = createApp({ db: createDb() });
 
 const port = Number(process.env.PORT ?? 3001);
 serve({ fetch: app.fetch, port }, ({ port }) => {

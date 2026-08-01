@@ -1,0 +1,231 @@
+import { inArray } from "drizzle-orm";
+import type { Db } from "../db.js";
+import { type ProductRow, checkoutSessions, products } from "../db/schema.js";
+import type { PaymentHandler } from "../payments/handler.js";
+import {
+  API_VERSION,
+  type CheckoutSession,
+  type CheckoutSessionWithOrder,
+  type CompleteCheckoutSessionRequest,
+  type CreateCheckoutSessionRequest,
+  type LineItem,
+  type Message,
+  type Order,
+  type SessionStatus,
+  type Total,
+} from "./types.js";
+
+// A service call maps directly onto an HTTP response: a status code and a JSON
+// body. Errors carry a `messages` array exactly like a real ACP session would,
+// so the failure shape is consistent with the success shape.
+export type ServiceResult =
+  | { status: number; body: CheckoutSession | CheckoutSessionWithOrder }
+  | { status: number; body: { messages: Message[] } };
+
+const SESSION_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
+function errorBody(code: string, content: string): { messages: Message[] } {
+  return { messages: [{ type: "error", code, content_type: "plain", content }] };
+}
+
+function money(amount: number, currency: string): string {
+  return `${(amount / 100).toFixed(2)} ${currency}`;
+}
+
+// Build the line items + totals for a set of catalog rows and requested quantities.
+function buildLineItems(
+  rows: ProductRow[],
+  quantities: Map<string, number>,
+): { lineItems: LineItem[]; subtotal: number } {
+  let subtotal = 0;
+  const lineItems = rows.map((row) => {
+    const quantity = quantities.get(row.id) ?? 0;
+    const lineTotal = row.priceAmountMinor * quantity;
+    subtotal += lineTotal;
+    return {
+      id: `li_${row.id}`,
+      item: { id: row.id, name: row.title, unit_amount: row.priceAmountMinor },
+      quantity,
+      name: row.title,
+      description: row.description,
+      totals: [
+        {
+          type: "total",
+          display_text: `Line total (${money(lineTotal, row.priceCurrency)})`,
+          amount: lineTotal,
+        } satisfies Total,
+      ],
+    } satisfies LineItem;
+  });
+  return { lineItems, subtotal };
+}
+
+function persist(db: Db, session: CheckoutSession, order: Order | null): void {
+  db.insert(checkoutSessions)
+    .values({
+      id: session.id,
+      status: session.status,
+      currency: session.currency,
+      sessionJson: JSON.stringify(order ? { ...session, order } : session),
+      orderJson: order ? JSON.stringify(order) : null,
+      createdAt: session.created_at,
+      updatedAt: session.updated_at,
+      expiresAt: session.expires_at,
+    })
+    .onConflictDoUpdate({
+      target: checkoutSessions.id,
+      set: {
+        status: session.status,
+        sessionJson: JSON.stringify(order ? { ...session, order } : session),
+        orderJson: order ? JSON.stringify(order) : null,
+        updatedAt: session.updated_at,
+      },
+    })
+    .run();
+}
+
+function load(db: Db, id: string): { session: CheckoutSession; order: Order | null } | null {
+  const row = db
+    .select()
+    .from(checkoutSessions)
+    .where(inArray(checkoutSessions.id, [id]))
+    .get();
+  if (!row) return null;
+  const session = JSON.parse(row.sessionJson) as CheckoutSession;
+  const order = row.orderJson ? (JSON.parse(row.orderJson) as Order) : null;
+  return { session, order };
+}
+
+export function createCheckoutSession(db: Db, req: CreateCheckoutSessionRequest): ServiceResult {
+  const quantities = new Map<string, number>();
+  for (const item of req.items) {
+    quantities.set(item.id, (quantities.get(item.id) ?? 0) + item.quantity);
+  }
+  const ids = [...quantities.keys()];
+  const rows = db.select().from(products).where(inArray(products.id, ids)).all();
+
+  // Every requested id must exist in the catalog.
+  const missing = ids.filter((id) => !rows.some((r) => r.id === id));
+  if (missing.length > 0) {
+    return {
+      status: 422,
+      body: errorBody("not_found", `unknown product(s): ${missing.join(", ")}`),
+    };
+  }
+
+  // We only settle in one currency per session. Reject mixed-currency carts.
+  const currencies = new Set(rows.map((r) => r.priceCurrency));
+  if (currencies.size > 1) {
+    return { status: 422, body: errorBody("unsupported", "items span multiple currencies") };
+  }
+  const currency = req.currency ?? rows[0]?.priceCurrency;
+  if (!currency) {
+    return { status: 422, body: errorBody("invalid", "could not determine currency") };
+  }
+
+  const { lineItems, subtotal } = buildLineItems(rows, quantities);
+  const totals: Total[] = [
+    { type: "subtotal", display_text: `Subtotal (${money(subtotal, currency)})`, amount: subtotal },
+    { type: "total", display_text: `Total (${money(subtotal, currency)})`, amount: subtotal },
+  ];
+
+  // If anything is out of stock we accept the session but can't take payment yet.
+  const outOfStock = rows.some((r) => r.availability === "out_of_stock");
+  const status: SessionStatus = outOfStock ? "not_ready_for_payment" : "ready_for_payment";
+  const messages: Message[] = outOfStock
+    ? [
+        {
+          type: "error",
+          code: "out_of_stock",
+          content_type: "plain",
+          content: "one or more items are out of stock",
+        },
+      ]
+    : [];
+
+  const now = new Date();
+  const session: CheckoutSession = {
+    id: `cs_${crypto.randomUUID()}`,
+    protocol: { version: API_VERSION },
+    status,
+    currency,
+    line_items: lineItems,
+    totals,
+    messages,
+    links: [],
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+    expires_at: new Date(now.getTime() + SESSION_TTL_MS).toISOString(),
+  };
+  persist(db, session, null);
+  return { status: 201, body: session };
+}
+
+export function getCheckoutSession(db: Db, id: string): ServiceResult {
+  const loaded = load(db, id);
+  if (!loaded) return { status: 404, body: errorBody("not_found", `no session ${id}`) };
+  const { session, order } = loaded;
+  return { status: 200, body: order ? { ...session, order } : session };
+}
+
+export async function completeCheckoutSession(
+  db: Db,
+  id: string,
+  req: CompleteCheckoutSessionRequest,
+  payments: PaymentHandler,
+): Promise<ServiceResult> {
+  const loaded = load(db, id);
+  if (!loaded) return { status: 404, body: errorBody("not_found", `no session ${id}`) };
+  const { session } = loaded;
+
+  if (session.status === "completed" || session.status === "canceled") {
+    return { status: 409, body: errorBody("conflict", `session is ${session.status}`) };
+  }
+  if (session.status !== "ready_for_payment") {
+    return {
+      status: 422,
+      body: errorBody("intervention_required", "session is not ready for payment"),
+    };
+  }
+
+  const amount = session.totals.find((t) => t.type === "total")?.amount ?? 0;
+  const result = await payments.charge({
+    amount_minor: amount,
+    currency: session.currency,
+    token: req.payment_data.instrument.credential.token,
+    session_id: session.id,
+  });
+  if (!result.ok) {
+    return { status: 402, body: errorBody("payment_declined", result.error) };
+  }
+
+  const completed: CheckoutSession = {
+    ...session,
+    status: "completed",
+    updated_at: new Date().toISOString(),
+  };
+  const order: Order = {
+    id: `order_${crypto.randomUUID()}`,
+    checkout_session_id: session.id,
+    permalink_url: `https://openhouse.local/orders/${session.id}`,
+    status: "confirmed",
+  };
+  persist(db, completed, order);
+  return { status: 200, body: { ...completed, order } };
+}
+
+export function cancelCheckoutSession(db: Db, id: string): ServiceResult {
+  const loaded = load(db, id);
+  if (!loaded) return { status: 404, body: errorBody("not_found", `no session ${id}`) };
+  const { session } = loaded;
+  if (session.status === "completed") {
+    return { status: 405, body: errorBody("conflict", "completed session cannot be canceled") };
+  }
+  const canceled: CheckoutSession = {
+    ...session,
+    status: "canceled",
+    updated_at: new Date().toISOString(),
+  };
+  persist(db, canceled, null);
+  return { status: 200, body: canceled };
+}

@@ -1,0 +1,35 @@
+import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import { createAcpRoutes } from "./acp/routes.js";
+import type { Db } from "./db.js";
+import { FakePaymentHandler, type PaymentHandler } from "./payments/handler.js";
+
+export interface AppDeps {
+  db: Db;
+  // Defaults to the fake handler so local runs and tests work without secrets.
+  payments?: PaymentHandler;
+}
+
+// Build the Hono app from its dependencies. Kept dependency-injected (db,
+// payments) so tests can drive it via app.request() with an in-memory DB and a
+// swapped-in payment handler — no socket, no real processor.
+export function createApp({ db, payments = new FakePaymentHandler() }: AppDeps): Hono {
+  const app = new Hono();
+
+  app.get("/healthz", (c) => c.json({ ok: true }));
+
+  app.get("/events", (c) =>
+    streamSSE(c, async (stream) => {
+      await stream.writeSSE({ event: "hello", data: JSON.stringify({ ready: true }) });
+      while (!stream.aborted) {
+        await stream.sleep(15_000);
+        await stream.writeSSE({ event: "heartbeat", data: JSON.stringify({ ts: Date.now() }) });
+      }
+    }),
+  );
+
+  // ACP merchant endpoints (checkout sessions).
+  app.route("/", createAcpRoutes(db, payments));
+
+  return app;
+}
