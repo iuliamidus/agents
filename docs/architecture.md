@@ -1,9 +1,45 @@
-# Open House — Architecture
+# Open House — System Architecture
 
 Governed agentic-commerce demo. AI agents shop and pay through a policy/audit
 gateway; every action emits one typed event, and two renderers consume the
-identical stream. This document is the map; `docs/brief.md` is the rationale and
-`docs/plan.md` is the schedule.
+identical stream. This document is the map; `docs/brief.md` is the rationale,
+`docs/plan.md` is the schedule, `docs/design.md` is the detailed technical
+design, and `docs/decisions.md` is the running decision log.
+
+## Technology stack
+
+| Concern | Choice | Notes |
+|---|---|---|
+| Language | TypeScript (ESM), Node 22 LTS | strict mode across the monorepo |
+| Monorepo | pnpm workspaces | `apps/*` + `packages/*`, shared `tsconfig.base.json` |
+| Server | Hono on `@hono/node-server` | ACP endpoints + SSE `/events` stream |
+| Web | Next.js (App Router) + Tailwind + shadcn/ui | console + house renderers (planned) |
+| Validation | Zod | one schema layer; source of runtime + static types |
+| Database | SQLite via better-sqlite3 + Drizzle ORM | catalog + sessions now; append-only audit log later |
+| Payments | Stripe test mode | behind a `PaymentHandler` seam (fake handler today) |
+| Agents | Anthropic TypeScript SDK (`claude-sonnet-4-6`) | hand-rolled loop, no agent framework (planned) |
+| Tracing | Langfuse (dev-side) | per-agent-step traces (planned) |
+| Lint/format | Biome | `pnpm lint`, `pnpm format` |
+| Tests | Vitest | `pnpm test` (all packages) |
+| CI | GitHub Actions | typecheck + test + lint on push |
+
+## Repository layout
+
+```
+apps/
+  server/            Hono: ACP merchant endpoints, SSE stream, agent runtime (planned)
+    src/
+      acp/           checkout endpoints: types (wire), service (logic), routes (HTTP)
+      db/            Drizzle schema, seed data, seed CLI
+      payments/      PaymentHandler seam (FakePaymentHandler; Stripe next)
+      app.ts         createApp({ db, payments }) — DI factory
+      db.ts          db connection, migrations, in-memory test db
+  web/               Next.js: console + house renderers (planned)
+packages/
+  schema/            Zod: event model, product model, shared value objects
+  guardian/          the OSS policy + audit gateway (planned, TDD)
+docs/                brief, playbook, plan, architecture, design, decisions
+```
 
 ## Component diagram
 
@@ -24,7 +60,7 @@ flowchart TB
             concierge["Concierge<br/>human-in-the-loop"]
         end
         guardian["Guardian gateway<br/>7 checks + audit record<br/>(6 standard + stale-quote guard)<br/>(packages/guardian)"]
-        merchant["ACP merchant endpoints<br/>checkout create / retrieve / complete"]
+        merchant["ACP merchant endpoints<br/>checkout create / retrieve / complete / cancel"]
         ingest["Catalog ingestion<br/>CatalogSource adapters → Product"]
         emitter["Event emitter<br/>→ SSE /events stream"]
     end
@@ -72,6 +108,26 @@ flowchart TB
     schema -.->|validates| emitter
     schema -.->|validates| ingest
 ```
+
+## Implementation status
+
+The diagram shows the whole system; this table is what actually exists today
+(end of W2 session 1). See `docs/plan.md` for the weekend schedule.
+
+| Component | Status | Where |
+|---|---|---|
+| Event schema (14 lifecycle events) | ✅ built | `packages/schema` |
+| Product / catalog model | ✅ built | `packages/schema`, `apps/server/src/db` |
+| ACP merchant endpoints (create/get/complete/cancel) | ✅ built (documented subset, test mode) | `apps/server/src/acp` |
+| Payment seam (`PaymentHandler` + fake handler) | ✅ built | `apps/server/src/payments` |
+| SSE `/events` stream | 🟡 stub (heartbeat only) | `apps/server/src/app.ts` |
+| Real Stripe payment handler | ⬜ next | — |
+| Catalog ingestion (JSON-LD + Shopify adapters) | ⬜ W2 s2 | `apps/server/src/ingest` |
+| Agent pipeline (Scout → Analyst → Treasurer) | ⬜ W3 | `apps/server/src/agents` |
+| Guardian gateway (7 checks + audit) | ⬜ W4 | `packages/guardian` |
+| Console renderer | ⬜ W5 | `apps/web` |
+| House renderer (PixiJS) | ⬜ W6 | `apps/web` |
+| Concierge approvals + card rail | ⬜ W7 | — |
 
 ## The two-renderer rule (brief §2)
 
