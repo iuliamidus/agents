@@ -112,7 +112,7 @@ Staged, strictly post-W10. Nothing here enters the current build.
 ## 11. Risks & rules
 
 - **IP:** original characters + generic dollhouse aesthetic only. No Barbie, no Sims, no branded likenesses — this ships under my name/Ltd.
-- **LSEG contract:** check IP-assignment and outside-work clauses *before* the repo goes public, not after.
+- **Employment/IP:** review any employment IP-assignment and outside-work clauses *before* the repo goes public, not after.
 - **Scope:** the three named cut-lines are pre-agreed; no new layers get added after this document. This is layer three; there is no layer four. (The Etsy catalog is a data swap inside the existing merchant component, not a layer — everything else Etsy-related lives in §10.)
 - **Etsy:** my listings enter via the generic JSON-LD adapter as plain URLs (respect robots.txt; fallback = static export of my own listings). The Etsy API key is only needed for §10.3 — apply then. Never automate purchases on etsy.com itself — the agent recommends and deep-links, humans buy.
 - **The real failure mode:** shipping W1–W8 and skipping W9. The repo without the distribution motion is a portfolio piece; with it, it's founder proof and PM evidence. Both teardowns are commitments.
