@@ -38,3 +38,9 @@ generated migration and a 3-item seed.
 - `CheckoutSession` is persisted as JSON in `checkout_sessions.sessionJson`, with only `id`/`status`/`currency` indexed as columns — the wire object is too nested to flatten usefully at this stage.
 - The Hono app is a dependency-injected factory (`createApp({ db, payments })`) so tests drive it via `app.request()` against an in-memory SQLite db with migrations applied — no socket, no real processor.
 - ACP wire types live in `apps/server/src/acp/types.ts`, deliberately NOT in `@openhouse/schema`: they describe an external protocol surface, whereas the schema package holds our own domain types.
+
+## Ingestion scope (W2 session 2, direction set)
+
+- Catalog discovery is **multi-store, not Etsy-only** — Etsy is one entry in `sources.yaml`, not a special case. W2 s2 seeds `sources.yaml` with *many* independent Shopify + JSON-LD stores through the two generic adapters. This is the chosen breadth ("many stores, declared").
+- **Open-web product search deferred.** A search/shopping-API-backed adapter (query → structured results across the open web) is a clean future extension of the `CatalogSource` pattern, but not built now — it needs an API key + budget and adds no W2 value beyond the declared-sources approach.
+- Reaffirmed the **machine-published-data-only** rule: structured feeds, public JSON endpoints, official APIs only — never human-facing HTML scraping, never bot-detection/robots.txt workarounds. Amazon (Product Advertising API) and full-Etsy (Open API) are therefore API-only and out of scope until those phases.
