@@ -121,8 +121,8 @@ The diagram shows the whole system; this table is what actually exists today
 | ACP merchant endpoints (create/get/complete/cancel) | ✅ built (documented subset, test mode) | `apps/server/src/acp` |
 | Payment seam (`PaymentHandler` + fake handler) | ✅ built | `apps/server/src/payments` |
 | SSE `/events` stream | 🟡 stub (heartbeat only) | `apps/server/src/app.ts` |
+| Catalog ingestion (JSON-LD + Shopify adapters) | ✅ built (multi-store, `sources.yaml`) | `apps/server/src/ingest` |
 | Real Stripe payment handler | ⬜ next | — |
-| Catalog ingestion (JSON-LD + Shopify adapters) | ⬜ W2 s2 | `apps/server/src/ingest` |
 | Agent pipeline (Scout → Analyst → Treasurer) | ⬜ W3 | `apps/server/src/agents` |
 | Guardian gateway (7 checks + audit) | ⬜ W4 | `packages/guardian` |
 | Console renderer | ⬜ W5 | `apps/web` |

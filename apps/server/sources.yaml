@@ -1,0 +1,36 @@
+# Working catalog sources. Multi-store, machine-published data only (see
+# sources.example.yaml for the full field reference). Run: pnpm --filter
+# @openhouse/server ingest
+
+sources:
+  - id: allbirds
+    type: shopify
+    merchant: Allbirds
+    currency: USD
+    domain: www.allbirds.com
+    max_pages: 1
+    rate_limit_ms: 500
+
+  - id: deathwishcoffee
+    type: shopify
+    merchant: Death Wish Coffee
+    currency: USD
+    domain: www.deathwishcoffee.com
+    max_pages: 1
+    rate_limit_ms: 500
+
+  - id: thesill
+    type: shopify
+    merchant: The Sill
+    currency: USD
+    domain: www.thesill.com
+    max_pages: 1
+    rate_limit_ms: 500
+
+  - id: nakedfamous
+    type: shopify
+    merchant: Naked & Famous Denim
+    currency: USD
+    domain: www.nakedandfamousdenim.com
+    max_pages: 1
+    rate_limit_ms: 500

@@ -44,3 +44,15 @@ generated migration and a 3-item seed.
 - Catalog discovery is **multi-store, not Etsy-only** — Etsy is one entry in `sources.yaml`, not a special case. W2 s2 seeds `sources.yaml` with *many* independent Shopify + JSON-LD stores through the two generic adapters. This is the chosen breadth ("many stores, declared").
 - **Open-web product search deferred.** A search/shopping-API-backed adapter (query → structured results across the open web) is a clean future extension of the `CatalogSource` pattern, but not built now — it needs an API key + budget and adds no W2 value beyond the declared-sources approach.
 - Reaffirmed the **machine-published-data-only** rule: structured feeds, public JSON endpoints, official APIs only — never human-facing HTML scraping, never bot-detection/robots.txt workarounds. Amazon (Product Advertising API) and full-Etsy (Open API) are therefore API-only and out of scope until those phases.
+
+## W2 — Catalog ingestion (session 2, built)
+
+- Ingestion is a two-adapter `CatalogSource` pattern in `apps/server/src/ingest`, normalizing every source into the canonical `Product`. **JSON-LD adapter** extracts only the `<script type="application/ld+json">` block (via regex) — never rendered HTML — and handles `@graph` + Offer/AggregateOffer. **Shopify adapter** paginates the public `/products.json`. No plugin system, no framework.
+- **RawProduct + SourceConfig are server-internal** (`ingest/types.ts`), not in `@openhouse/schema`: ingestion is server machinery, not a shared domain type. `Product` (the output) is the shared type.
+- **Currency is declared per-source** in `sources.yaml` because Shopify `products.json` omits it; JSON-LD `priceCurrency` overrides it when present. Money parsed to integer minor units (`Math.round(x*100)`).
+- **Product ids are source-scoped** (`"<sourceId>:<nativeId>"`) so re-ingesting **upserts** (updates in place) rather than duplicating — verified idempotent.
+- **Fetcher is an injectable seam** (like `PaymentHandler`): real impl does robots.txt gate + on-disk cache (`data/cache`, gitignored) + per-host rate limit; tests inject a fixture-backed fetcher, so no test touches the network.
+- **robots.txt is hand-rolled** (best-effort `User-agent: *` Disallow matching) to keep the dependency diet — only `js-yaml` was added (already present transitively).
+- **js-yaml imported by name** (`import { load }`) not default — js-yaml v5 is pure ESM with named exports; tsx's native loader rejects a default import.
+- **Resilience:** a bad item (unparseable price) or a robots-blocked/HTML-not-JSON page is counted in the summary, never fatal — one bad source/page can't abort a run.
+- Verified live: ingested **893 real products from 4 independent merchants** (Allbirds, Death Wish Coffee, The Sill, Naked & Famous) and completed an ACP checkout against an ingested product. Checkout is simulated (test-mode fake handler) against *our* merchant endpoints; we never automate a purchase on the source store — provenance URL deep-links to it.

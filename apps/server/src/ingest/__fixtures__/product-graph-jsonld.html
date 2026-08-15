@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+  <head>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          { "@type": "Organization", "name": "Some Store" },
+          {
+            "@type": "Product",
+            "name": "Cast Iron Teapot",
+            "description": "800ml enamel-lined teapot.",
+            "sku": "TEA-800",
+            "image": "https://cdn.example/teapot.jpg",
+            "offers": {
+              "@type": "AggregateOffer",
+              "lowPrice": "49.00",
+              "highPrice": "59.00",
+              "priceCurrency": "GBP",
+              "availability": "https://schema.org/LowStock"
+            }
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body></body>
+</html>
