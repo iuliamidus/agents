@@ -74,7 +74,7 @@ flowchart TB
     subgraph external["External surfaces"]
         anthropic["Anthropic API<br/>(agent reasoning / tool use)"]
         stripe["Stripe test mode<br/>(ACP payment + Issuing card rail)"]
-        sources["Catalog sources<br/>JSON-LD pages · Shopify products.json<br/>(Etsy listings as URLs)"]
+        sources["Catalog sources<br/>JSON-LD pages · Shopify products.json<br/>(many independent stores, declared in sources.yaml)"]
         langfuse["Langfuse<br/>(dev-side tracing)"]
     end
 

@@ -56,3 +56,11 @@ generated migration and a 3-item seed.
 - **js-yaml imported by name** (`import { load }`) not default — js-yaml v5 is pure ESM with named exports; tsx's native loader rejects a default import.
 - **Resilience:** a bad item (unparseable price) or a robots-blocked/HTML-not-JSON page is counted in the summary, never fatal — one bad source/page can't abort a run.
 - Verified live: ingested **893 real products from 4 independent merchants** (Allbirds, Death Wish Coffee, The Sill, Naked & Famous) and completed an ACP checkout against an ingested product. Checkout is simulated (test-mode fake handler) against *our* merchant endpoints; we never automate a purchase on the source store — provenance URL deep-links to it.
+
+## W2 — Doc reconciliation (Etsy demoted)
+
+- **Etsy is demoted in the docs to match the code**, which had already moved on: it is one optional declared source in `sources.yaml`, on the identical generic code path as every other store — not the catalog, not the premise, and never a special-cased adapter. Reworded brief §5 (primary rail), §6.1 (consumer demo), §8 W2 row, §11 (scope + Etsy rules), the stack appendix, `plan.md` W2 row, and `architecture.md`'s source node. The demo's claim is now "a catalog nobody staged" rather than "my shop".
+- **Brief §10 stays the Etsy bridge, unchanged.** The post-W10 seller-side thread (seller's-eye instrumentation → teardown #3, channel watch, Open API v3 seller agent governed by the Guardian) is genuinely Etsy-specific and is the founder thesis's generalisation step. Etsy-specific work lives there and only there.
+- Playbook setup step 0.1.5 no longer implies an Etsy signup; `ETSY_API_KEY`/`ETSY_SHOP_ID` dropped from the playbook's secrets block to match the committed `.env.example`, which never had them. Docs-before-integration rule now names Shopify (a surface we actually integrate) instead of Etsy (one we don't).
+- **`CLAUDE.md` is a generated file**: a 4-line "Source docs" preamble spliced into `docs/playbook.md`. Edit the playbook, regenerate. Recorded because a hand-edit to one will silently drift from the other.
+- Corrected stale "**six** controls" → seven in `plan.md` and brief §8, reconciling with the W1 decision.
