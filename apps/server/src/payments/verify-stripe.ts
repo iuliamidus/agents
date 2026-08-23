@@ -1,0 +1,129 @@
+// Manual end-to-end check of the real Stripe rail. Not part of `pnpm test` —
+// it needs a Stripe test key and hits the network. Run it once after wiring a
+// key, and again whenever the SPT preview API moves under us.
+//
+//   pnpm --filter @openhouse/server verify:stripe
+//
+// What it proves, in order:
+//   1. we can mint a test SPT with agent-set usage limits (the agent's side)
+//   2. a checkout session over our ACP endpoints completes against a real
+//      PaymentIntent (the happy path)
+//   3. a charge above the SPT's max_amount is refused by *Stripe*, not by us
+//      (the point: the rail enforces the human's ceiling independently)
+//
+// Step 3 is the interesting one. It is the same defence-in-depth claim the
+// Guardian makes at the decision layer, demonstrated one layer down.
+
+import Stripe from "stripe";
+import { createApp } from "../app.js";
+import { createDb } from "../db.js";
+import { products } from "../db/schema.js";
+import { SPT_PREVIEW_API_VERSION, StripePaymentHandler } from "./stripe.js";
+
+const key = process.env.STRIPE_SECRET_KEY;
+if (!key) {
+  console.error("STRIPE_SECRET_KEY is not set. Add a test key to .env first.");
+  process.exit(1);
+}
+if (!key.startsWith("sk_test_") && !key.startsWith("rk_test_")) {
+  console.error("STRIPE_SECRET_KEY is not a test key. This project is test-mode only.");
+  process.exit(1);
+}
+
+const stripe = new Stripe(key);
+
+// Ask Stripe's test helper to grant us an SPT, standing in for the agent that
+// would normally mint one. `max_amount` is the ceiling the buyer agreed to.
+async function mintTestSpt(maxAmountMinor: number, currency: string): Promise<string> {
+  const granted = (await stripe.rawRequest(
+    "POST",
+    "/v1/test_helpers/shared_payment/granted_tokens",
+    {
+      payment_method: "pm_card_visa",
+      usage_limits: {
+        currency: currency.toLowerCase(),
+        max_amount: maxAmountMinor,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+      },
+    },
+    { apiVersion: SPT_PREVIEW_API_VERSION },
+  )) as { id?: string };
+
+  if (!granted.id) throw new Error(`test helper returned no token id: ${JSON.stringify(granted)}`);
+  return granted.id;
+}
+
+async function main(): Promise<void> {
+  const db = createDb();
+  const app = createApp({ db, payments: new StripePaymentHandler(stripe) });
+
+  const product = db.select().from(products).limit(1).get();
+  if (!product) {
+    console.error("Catalog is empty. Run `pnpm --filter @openhouse/server ingest` first.");
+    process.exit(1);
+  }
+  const amount = product.priceAmountMinor;
+  const currency = product.priceCurrency;
+  console.log(`product: ${product.title} — ${amount} ${currency} (${product.id})`);
+
+  // --- 1 & 2: happy path, SPT ceiling set exactly at the cart total ----------
+  const okToken = await mintTestSpt(amount, currency);
+  console.log(`minted SPT within budget: ${okToken}`);
+
+  const created = await app.request("/checkout_sessions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ items: [{ id: product.id, quantity: 1 }] }),
+  });
+  const session = (await created.json()) as { id: string; status: string };
+  console.log(`session ${session.id} → ${created.status} ${session.status}`);
+
+  const completed = await app.request(`/checkout_sessions/${session.id}/complete`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      payment_data: { instrument: { credential: { token: okToken } } },
+    }),
+  });
+  const completedBody = (await completed.json()) as Record<string, unknown>;
+  console.log(`complete → ${completed.status}`, JSON.stringify(completedBody, null, 2));
+
+  if (completed.status !== 200) {
+    console.error("\nFAIL: happy path did not complete.");
+    process.exit(1);
+  }
+
+  // --- 3: the same cart against an SPT scoped below the total ---------------
+  // Nothing in our code checks this. If it is refused, Stripe refused it.
+  const tightToken = await mintTestSpt(Math.max(1, Math.floor(amount / 2)), currency);
+  console.log(`\nminted SPT below cart total: ${tightToken}`);
+
+  const created2 = await app.request("/checkout_sessions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ items: [{ id: product.id, quantity: 1 }] }),
+  });
+  const session2 = (await created2.json()) as { id: string };
+
+  const refused = await app.request(`/checkout_sessions/${session2.id}/complete`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      payment_data: { instrument: { credential: { token: tightToken } } },
+    }),
+  });
+  const refusedBody = (await refused.json()) as Record<string, unknown>;
+  console.log(`complete → ${refused.status}`, JSON.stringify(refusedBody, null, 2));
+
+  if (refused.status === 200) {
+    console.error("\nFAIL: a charge above the SPT's max_amount was accepted.");
+    process.exit(1);
+  }
+
+  console.log("\nPASS: real PaymentIntent settled, and the SPT ceiling held.");
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
