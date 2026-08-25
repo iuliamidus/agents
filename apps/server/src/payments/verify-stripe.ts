@@ -161,10 +161,13 @@ main().catch((err: unknown) => {
 
   if (type === "StripeAuthenticationError") {
     console.error(
-      `Stripe rejected the API key: ${message}\n\n` +
-        "Check STRIPE_SECRET_KEY in .env against\n" +
-        "  https://dashboard.stripe.com/test/apikeys\n" +
+      [
+        `Stripe rejected the API key: ${message}`,
+        "",
+        "Check STRIPE_SECRET_KEY in .env against",
+        "  https://dashboard.stripe.com/test/apikeys",
         "It must be the *secret* key (sk_test_…), not the publishable one (pk_test_…).",
+      ].join("\n"),
     );
   } else if (type === "StripeConnectionError") {
     console.error(`Could not reach Stripe: ${message}`);

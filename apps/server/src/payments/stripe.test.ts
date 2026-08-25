@@ -151,12 +151,16 @@ describe("stripeHandlerFromEnv", () => {
   });
 
   it("builds a handler from a test secret key", () => {
-    const handler = stripeHandlerFromEnv({ STRIPE_SECRET_KEY: "sk_test_abc" } as NodeJS.ProcessEnv);
+    const handler = stripeHandlerFromEnv({
+      STRIPE_SECRET_KEY: "sk_test_abcdefghijklmnopqrstuvwx",
+    } as NodeJS.ProcessEnv);
     expect(handler?.id).toBe("stripe");
   });
 
   it("accepts a restricted test key", () => {
-    const handler = stripeHandlerFromEnv({ STRIPE_SECRET_KEY: "rk_test_abc" } as NodeJS.ProcessEnv);
+    const handler = stripeHandlerFromEnv({
+      STRIPE_SECRET_KEY: "rk_test_abcdefghijklmnopqrstuvwx",
+    } as NodeJS.ProcessEnv);
     expect(handler?.id).toBe("stripe");
   });
 
