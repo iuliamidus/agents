@@ -35,19 +35,44 @@ const stripe = new Stripe(key);
 // Ask Stripe's test helper to grant us an SPT, standing in for the agent that
 // would normally mint one. `max_amount` is the ceiling the buyer agreed to.
 async function mintTestSpt(maxAmountMinor: number, currency: string): Promise<string> {
-  const granted = (await stripe.rawRequest(
-    "POST",
-    "/v1/test_helpers/shared_payment/granted_tokens",
-    {
-      payment_method: "pm_card_visa",
-      usage_limits: {
-        currency: currency.toLowerCase(),
-        max_amount: maxAmountMinor,
-        expires_at: Math.floor(Date.now() / 1000) + 3600,
+  let granted: { id?: string };
+  try {
+    granted = (await stripe.rawRequest(
+      "POST",
+      "/v1/test_helpers/shared_payment/granted_tokens",
+      {
+        payment_method: "pm_card_visa",
+        usage_limits: {
+          currency: currency.toLowerCase(),
+          max_amount: maxAmountMinor,
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+        },
       },
-    },
-    { apiVersion: SPT_PREVIEW_API_VERSION },
-  )) as { id?: string };
+      { apiVersion: SPT_PREVIEW_API_VERSION },
+    )) as { id?: string };
+  } catch (err) {
+    // The one setup step that isn't a key: SPTs are granted to a Stripe
+    // *profile*, not an account. Say so plainly instead of leaking a raw 400.
+    const message = err instanceof Error ? err.message : String(err);
+    if (/profile|not enabled|permission|preview|unrecognized/i.test(message)) {
+      console.error(
+        [
+          `Stripe refused to mint a test SPT: ${message}`,
+          "",
+          "Most likely cause: this account has no Stripe profile. SPTs are granted",
+          "to a profile, not to an account. Create one (test mode is fine, no",
+          "account activation or bank account needed):",
+          "  https://dashboard.stripe.com/profiles",
+          "",
+          "You do NOT need Agentic Commerce Suite onboarding, a catalog feed, or",
+          "tax configuration — this project runs its own ACP merchant endpoints",
+          "and uses Stripe purely as the processor.",
+        ].join("\n"),
+      );
+      process.exit(1);
+    }
+    throw err;
+  }
 
   if (!granted.id) throw new Error(`test helper returned no token id: ${JSON.stringify(granted)}`);
   return granted.id;
