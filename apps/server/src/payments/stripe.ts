@@ -121,19 +121,47 @@ function stripeErrorMessage(err: unknown): string {
   return "payment failed";
 }
 
-// Build the real handler from the environment, or return null when no test key
-// is configured so the caller can fall back to the fake one. Refuses live keys
-// outright: CLAUDE.md rule 5 says this project never moves real money, and a
-// rule that is only documented is not a rule.
+// `.env.example` ships `sk_test_...` as a placeholder. Copying it to `.env`
+// unedited gets you a 401 from Stripe whose message reads like a broken
+// integration rather than an unfilled blank, so we name that case ourselves.
+export function isPlaceholderKey(key: string): boolean {
+  return key.includes("...") || key.trim().length < 20;
+}
+
+// Why a test key is unusable, or null if it is fine. Exported so the verify
+// script and the server agree on what counts as configured.
+export function testKeyProblem(key: string): string | null {
+  if (isPlaceholderKey(key)) {
+    return "STRIPE_SECRET_KEY is still the placeholder from .env.example. Paste a real test key from https://dashboard.stripe.com/test/apikeys";
+  }
+  if (!key.startsWith("sk_test_") && !key.startsWith("rk_test_")) {
+    return "STRIPE_SECRET_KEY is not a test key. This project is test-mode only (CLAUDE.md rule 5).";
+  }
+  return null;
+}
+
+// Build the real handler from the environment, or return null when no usable
+// test key is configured so the caller can fall back to the fake one. A live
+// key throws instead: CLAUDE.md rule 5 says this project never moves real
+// money, and a rule that is only documented is not a rule.
 export function stripeHandlerFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): StripePaymentHandler | null {
   const key = env.STRIPE_SECRET_KEY;
   if (!key) return null;
-  if (!key.startsWith("sk_test_") && !key.startsWith("rk_test_")) {
-    throw new Error(
-      "STRIPE_SECRET_KEY is not a test key. This project is test-mode only (CLAUDE.md rule 5); refusing to start.",
+
+  // An unedited placeholder means "not configured yet", not "misconfigured" —
+  // a fresh clone that copied .env.example should still boot on the fake
+  // handler. Say so once rather than failing at the first checkout.
+  if (isPlaceholderKey(key)) {
+    console.warn(
+      "STRIPE_SECRET_KEY is still the .env.example placeholder — using the fake payment handler.",
     );
+    return null;
   }
+
+  const problem = testKeyProblem(key);
+  if (problem) throw new Error(`${problem} Refusing to start.`);
+
   return new StripePaymentHandler(new Stripe(key));
 }

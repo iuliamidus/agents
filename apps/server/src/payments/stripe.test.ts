@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ChargeInput } from "./handler.js";
 import {
   SPT_PREVIEW_API_VERSION,
   StripePaymentHandler,
   type StripeRawClient,
   stripeHandlerFromEnv,
+  testKeyProblem,
 } from "./stripe.js";
 
 // A recording stub for the one Stripe method the handler uses. No key, no
@@ -162,7 +163,41 @@ describe("stripeHandlerFromEnv", () => {
   // CLAUDE.md rule 5. A live key must stop the process, not degrade quietly.
   it("refuses a live key", () => {
     expect(() =>
-      stripeHandlerFromEnv({ STRIPE_SECRET_KEY: "sk_live_abc" } as NodeJS.ProcessEnv),
+      stripeHandlerFromEnv({ STRIPE_SECRET_KEY: "sk_live_abcdefghijklmnop" } as NodeJS.ProcessEnv),
     ).toThrow(/test-mode only/);
+  });
+
+  // Copying .env.example without editing it is the likeliest first-run mistake.
+  // It means "not configured yet", so fall back rather than fail.
+  it("falls back to the fake handler when the key is the unedited placeholder", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const handler = stripeHandlerFromEnv({ STRIPE_SECRET_KEY: "sk_test_..." } as NodeJS.ProcessEnv);
+
+    expect(handler).toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("placeholder"));
+    warn.mockRestore();
+  });
+});
+
+describe("testKeyProblem", () => {
+  it("names the placeholder rather than letting Stripe return a confusing 401", () => {
+    expect(testKeyProblem("sk_test_...")).toMatch(/placeholder/);
+  });
+
+  it("flags a truncated or empty-ish key as a placeholder", () => {
+    expect(testKeyProblem("sk_test_")).toMatch(/placeholder/);
+  });
+
+  it("flags a live key", () => {
+    expect(testKeyProblem("sk_live_abcdefghijklmnop")).toMatch(/test-mode only/);
+  });
+
+  it("passes a well-formed test key", () => {
+    expect(testKeyProblem("sk_test_abcdefghijklmnopqrstuvwx")).toBeNull();
+  });
+
+  // The publishable key is the other easy paste error.
+  it("flags a publishable key", () => {
+    expect(testKeyProblem("pk_test_abcdefghijklmnopqrstuvwx")).toMatch(/test-mode only/);
   });
 });

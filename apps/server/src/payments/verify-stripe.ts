@@ -18,15 +18,20 @@ import Stripe from "stripe";
 import { createApp } from "../app.js";
 import { createDb } from "../db.js";
 import { products } from "../db/schema.js";
-import { SPT_PREVIEW_API_VERSION, StripePaymentHandler } from "./stripe.js";
+import { SPT_PREVIEW_API_VERSION, StripePaymentHandler, testKeyProblem } from "./stripe.js";
 
 const key = process.env.STRIPE_SECRET_KEY;
 if (!key) {
-  console.error("STRIPE_SECRET_KEY is not set. Add a test key to .env first.");
+  console.error(
+    "STRIPE_SECRET_KEY is not set.\n" +
+      "  cp .env.example .env   # then paste your test key from\n" +
+      "  https://dashboard.stripe.com/test/apikeys",
+  );
   process.exit(1);
 }
-if (!key.startsWith("sk_test_") && !key.startsWith("rk_test_")) {
-  console.error("STRIPE_SECRET_KEY is not a test key. This project is test-mode only.");
+const keyProblem = testKeyProblem(key);
+if (keyProblem) {
+  console.error(keyProblem);
   process.exit(1);
 }
 
@@ -148,7 +153,23 @@ async function main(): Promise<void> {
   console.log("\nPASS: real PaymentIntent settled, and the SPT ceiling held.");
 }
 
-main().catch((err) => {
-  console.error(err);
+// This script is a setup aid as much as a test, so failures print the thing you
+// need to do next. A Stripe stack trace is not that.
+main().catch((err: unknown) => {
+  const type = err && typeof err === "object" && "type" in err ? String(err.type) : "";
+  const message = err instanceof Error ? err.message : String(err);
+
+  if (type === "StripeAuthenticationError") {
+    console.error(
+      `Stripe rejected the API key: ${message}\n\n` +
+        "Check STRIPE_SECRET_KEY in .env against\n" +
+        "  https://dashboard.stripe.com/test/apikeys\n" +
+        "It must be the *secret* key (sk_test_…), not the publishable one (pk_test_…).",
+    );
+  } else if (type === "StripeConnectionError") {
+    console.error(`Could not reach Stripe: ${message}`);
+  } else {
+    console.error(err);
+  }
   process.exit(1);
 });
