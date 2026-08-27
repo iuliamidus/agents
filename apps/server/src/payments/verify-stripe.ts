@@ -153,6 +153,36 @@ async function main(): Promise<void> {
   console.log("\nPASS: real PaymentIntent settled, and the SPT ceiling held.");
 }
 
+// Report the *shape* of the loaded key, never the key. Enough to tell an
+// unedited placeholder from a truncated paste from a genuinely-rejected real
+// key — three failures that look identical in Stripe's 401 but have different
+// fixes. Deliberately derived from the loaded env var rather than by opening
+// .env, which nothing in this repo reads (CLAUDE.md rule 7).
+function describeKeyShape(key: string | undefined): string {
+  if (!key) return "STRIPE_SECRET_KEY: not set in the loaded environment.";
+
+  const prefix = /^(sk_test_|rk_test_|pk_test_|sk_live_|pk_live_|rk_live_)/.exec(key)?.[1];
+  const notes: string[] = [];
+  if (key !== key.trim()) notes.push("has leading/trailing whitespace");
+  if (/\s/.test(key.trim())) notes.push("contains an internal space or newline");
+  if (/^["']|["']$/.test(key)) notes.push("is wrapped in quotes");
+  if (key.includes("...")) notes.push("still contains the placeholder '...'");
+  // Real Stripe secret keys are ~107 chars; a short one is usually a partial copy.
+  if (key.trim().length < 40 && !key.includes("...")) notes.push("looks truncated");
+
+  return [
+    "What was actually loaded:",
+    `  prefix:  ${prefix ?? "(unrecognized — not a Stripe key format)"}`,
+    `  length:  ${key.length} characters (a real secret key is ~107)`,
+    `  last 4:  …${key.trim().slice(-4)}`,
+    notes.length > 0 ? `  notes:   ${notes.join("; ")}` : "  notes:   none",
+    "",
+    key.includes("...") || key.trim().length < 40
+      ? "This is not a complete key — the edit to .env did not take effect, or the\npaste was partial. Check for a second STRIPE_SECRET_KEY line in .env (the\nlast one wins), and confirm you edited .env and not .env.example."
+      : "The key looks well-formed, so Stripe is rejecting a real key: it was likely\nrolled, deleted, or belongs to a different account than the dashboard you are\nreading.",
+  ].join("\n");
+}
+
 // This script is a setup aid as much as a test, so failures print the thing you
 // need to do next. A Stripe stack trace is not that.
 main().catch((err: unknown) => {
@@ -164,9 +194,11 @@ main().catch((err: unknown) => {
       [
         `Stripe rejected the API key: ${message}`,
         "",
-        "Check STRIPE_SECRET_KEY in .env against",
-        "  https://dashboard.stripe.com/test/apikeys",
-        "It must be the *secret* key (sk_test_…), not the publishable one (pk_test_…).",
+        describeKeyShape(process.env.STRIPE_SECRET_KEY),
+        "",
+        "Compare against https://dashboard.stripe.com/test/apikeys — it must be",
+        "the *secret* key (sk_test_…), not the publishable one (pk_test_…), and",
+        "it must come from the same account and mode you are testing against.",
       ].join("\n"),
     );
   } else if (type === "StripeConnectionError") {
