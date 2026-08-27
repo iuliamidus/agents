@@ -17,7 +17,7 @@ Some of these have lead times. Do 0.1 immediately.
 2. **Anthropic API key** — this is for the *product's runtime* (the Scout/Analyst/Treasurer agents call the API from your server). Separate from your Claude Code login.
 3. **GitHub** — create the public repo now (empty). Public from day one, per the brief.
 4. **Fly.io or Railway** account (deploy target, W8). **Langfuse** cloud account (free tier). **ElevenLabs** can wait until W10.
-5. **Etsy:** no API key needed for the current build — your listings enter via the generic JSON-LD adapter as URLs in `sources.yaml` (or a static export of your own listings if robots.txt blocks generic fetchers). The Etsy Open API key is only for the future seller-side agent (brief §10.3).
+5. **Catalog sources:** nothing to sign up for. The catalog is ingested from stores declared in `sources.yaml` via two generic adapters (Shopify `products.json`, schema.org JSON-LD) — no per-store keys. Your own Etsy listings are just more URLs in that file, on the same code path as everything else; the Etsy Open API key is only for the future seller-side agent (brief §10.3).
 
 ### 0.2 Local environment
 ```bash
@@ -36,8 +36,6 @@ Log in on first run of `claude`. Run everything from the repo root.
 ANTHROPIC_API_KEY=
 STRIPE_SECRET_KEY=sk_test_...
 STRIPE_WEBHOOK_SECRET=whsec_...
-ETSY_API_KEY=
-ETSY_SHOP_ID=
 LANGFUSE_PUBLIC_KEY=
 LANGFUSE_SECRET_KEY=
 DATABASE_URL=file:./data/openhouse.db
@@ -64,7 +62,7 @@ Plan mode is read-only — Claude analyzes and writes a plan but can't touch fil
 - `/rewind` to roll back to a checkpoint when a direction proves wrong — cheaper than untangling.
 
 ### 1.3 Docs, not vibes
-Claude Code will confidently invent plausible API shapes. For every external surface (ACP, Stripe, Etsy, PixiJS), the prompt must include the doc URL and the instruction to **fetch and read it before writing code**. This is in CLAUDE.md, but repeat it in prompts for integration work. The ACP spec lives at https://www.agenticcommerce.dev — treat it as the source of truth for W2.
+Claude Code will confidently invent plausible API shapes. For every external surface (ACP, Stripe, Shopify, PixiJS), the prompt must include the doc URL and the instruction to **fetch and read it before writing code**. This is in CLAUDE.md, but repeat it in prompts for integration work. The ACP spec lives at https://www.agenticcommerce.dev — treat it as the source of truth for W2.
 
 ### 1.4 Permissions & safety rails
 First session: run `/permissions`. Sensible posture for this project:
@@ -111,8 +109,8 @@ event; two renderers (house, console) consume the same stream.
 3. NO NEW DEPENDENCIES without asking. Banned outright: LangChain/LangGraph/
    CrewAI or any agent framework, Redis/queues, 3D libraries, ORMs other than
    Drizzle, CSS frameworks other than Tailwind.
-4. DOCS BEFORE INTEGRATION: before writing code against ACP, Stripe, Etsy, or
-   PixiJS, fetch and read the official docs/spec. Never guess an API shape.
+4. DOCS BEFORE INTEGRATION: before writing code against ACP, Stripe, Shopify,
+   or PixiJS, fetch and read the official docs/spec. Never guess an API shape.
    ACP spec: https://www.agenticcommerce.dev
 5. TEST MODE ONLY: Stripe test keys only. If code could move real money, stop
    and say so instead.
@@ -134,7 +132,7 @@ pnpm typecheck && pnpm test && pnpm lint pass; new behavior has a test if it
 is in packages/*; docs/decisions.md updated if a decision was made.
 ```
 
-Also create `CLAUDE.local.md` (gitignored) for private notes — e.g. your Etsy shop ID, personal reminders.
+Also create `CLAUDE.local.md` (gitignored) for private notes — e.g. personal reminders, non-public source URLs.
 
 ### 2.2 Custom slash commands (`.claude/commands/`)
 Repeatable procedures become commands, not CLAUDE.md bloat.
@@ -217,7 +215,7 @@ weekends with definition-of-done each, from my notes I'll paste next.
 **Done when:** CI green, schema tests pass, docs committed. **Tag `w1`.**
 
 ### W2 — Merchant + catalog ingestion
-**Objective:** ACP checkout endpoints in test mode; ingestion layer with JSON-LD + Etsy adapters; Scout-ready catalog in SQLite.
+**Objective:** ACP checkout endpoints in test mode; ingestion layer with JSON-LD + Shopify adapters; Scout-ready catalog in SQLite.
 
 **Session 1 — ACP endpoints.**
 ```
@@ -243,9 +241,9 @@ data/cache. Tests: fixture HTML files for JSON-LD, recorded JSON for Shopify.
 Do not touch human-facing HTML parsing. Do not build a plugin system —
 exactly these two adapters.
 ```
-**Session 3 (if time)** — seed `sources.yaml` with my Etsy listing URLs plus two or three Shopify stores; run the ingest CLI; eyeball the normalized catalog. If robots.txt blocks the Etsy pages, generate a static JSON export of my own listings and add a trivial `static-file` source type instead — do not work around robots.txt.
+**Session 3 (if time)** — seed `sources.yaml` with several independent Shopify stores and JSON-LD pages; run the ingest CLI; eyeball the normalized catalog. Your own Etsy listing URLs are optional extra entries, not a special case — and if robots.txt blocks them, generate a static JSON export and add a trivial `static-file` source type instead. Never work around robots.txt.
 **Review by hand:** run the JSON-LD adapter against 3 real product pages of different stores; inspect normalized output for garbage.
-**Done when:** `curl` completes a checkout against your catalog; the ingest CLI populates the catalog from `sources.yaml` including your own listings. **Tag `w2`.**
+**Done when:** `curl` completes a checkout against your catalog; the ingest CLI populates the catalog from `sources.yaml` across multiple independent merchants. **Tag `w2`.**
 
 ### W3 — The agent pipeline
 **Objective:** Scout → Analyst → Treasurer complete a purchase end-to-end, streaming events; plain event-log page renders them live.
