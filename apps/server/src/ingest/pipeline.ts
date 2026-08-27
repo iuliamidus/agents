@@ -1,3 +1,4 @@
+import { startActiveObservation, startObservation } from "@langfuse/tracing";
 import { Product } from "@openhouse/schema";
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
@@ -65,11 +66,28 @@ function upsert(db: Db, product: Product): "added" | "updated" {
 
 // Ingest one source into the catalog. Errors on individual items (bad price,
 // robots-blocked page) are counted, not thrown — one bad item never aborts a run.
+//
+// Traced as one span per source. Observation names are static verbs per
+// Langfuse's naming guidance ("ingest-source", never "ingest-allbirds"): names
+// identify the operation, and the identity of the store goes in input, where it
+// stays filterable without fragmenting the span tree.
 export async function ingestSource(
   db: Db,
   source: SourceConfig,
   fetcher: Fetcher,
 ): Promise<IngestSummary> {
+  const span = startObservation("ingest-source", {
+    input: {
+      source_id: source.id,
+      type: source.type,
+      merchant: source.merchant,
+      currency: source.currency,
+      // What we are about to hit, so a reviewer can see the actual reach of a
+      // run without cross-referencing sources.yaml.
+      target: source.type === "shopify" ? source.domain : `${source.urls.length} url(s)`,
+    },
+  });
+
   const summary: IngestSummary = {
     sourceId: source.id,
     added: 0,
@@ -98,18 +116,52 @@ export async function ingestSource(
     if (err instanceof RobotsDisallowedError) summary.errors.push(err.message);
     else summary.errors.push(err instanceof Error ? err.message : String(err));
   }
+
+  // A source that yielded nothing, or was blocked by robots.txt, is a real
+  // failure of that source even though the run continues — mark the span so it
+  // is findable in Langfuse rather than hidden inside a green run.
+  span
+    .update({
+      output: summary,
+      level: summary.errors.length > 0 ? "WARNING" : "DEFAULT",
+      statusMessage: summary.errors.length > 0 ? summary.errors.join("; ") : undefined,
+    })
+    .end();
+
   return summary;
 }
 
-// Run ingestion over every configured source.
+// Run ingestion over every configured source. This is the root of the trace:
+// one ingest run is one self-contained unit of work, which is exactly Langfuse's
+// definition of a trace.
 export async function runIngest(
   db: Db,
   sources: SourceConfig[],
   fetcher: Fetcher,
 ): Promise<IngestSummary[]> {
-  const summaries: IngestSummary[] = [];
-  for (const source of sources) {
-    summaries.push(await ingestSource(db, source, fetcher));
-  }
-  return summaries;
+  return startActiveObservation("ingest-catalog", async (root) => {
+    root.update({ input: { sources: sources.map((s) => s.id), source_count: sources.length } });
+
+    const summaries: IngestSummary[] = [];
+    for (const source of sources) {
+      summaries.push(await ingestSource(db, source, fetcher));
+    }
+
+    const totals = summaries.reduce(
+      (acc, s) => ({
+        added: acc.added + s.added,
+        updated: acc.updated + s.updated,
+        skipped: acc.skipped + s.skipped,
+        sources_with_errors: acc.sources_with_errors + (s.errors.length > 0 ? 1 : 0),
+      }),
+      { added: 0, updated: 0, skipped: 0, sources_with_errors: 0 },
+    );
+
+    root.update({
+      output: totals,
+      level: totals.sources_with_errors > 0 ? "WARNING" : "DEFAULT",
+    });
+
+    return summaries;
+  });
 }
