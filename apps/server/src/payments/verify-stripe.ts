@@ -83,6 +83,13 @@ async function mintTestSpt(maxAmountMinor: number, currency: string): Promise<st
   return granted.id;
 }
 
+// The ACP `complete` body, built in one place so this script can't drift from
+// what the endpoint's Zod schema actually requires: `instrument.type` and the
+// `credential.type: "spt"` discriminator are both mandatory.
+function paymentData(token: string) {
+  return { instrument: { type: "card", credential: { type: "spt", token } } };
+}
+
 async function main(): Promise<void> {
   const db = createDb();
   const app = createApp({ db, payments: new StripePaymentHandler(stripe) });
@@ -112,7 +119,7 @@ async function main(): Promise<void> {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      payment_data: { instrument: { credential: { token: okToken } } },
+      payment_data: paymentData(okToken),
     }),
   });
   const completedBody = (await completed.json()) as Record<string, unknown>;
@@ -139,7 +146,7 @@ async function main(): Promise<void> {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      payment_data: { instrument: { credential: { token: tightToken } } },
+      payment_data: paymentData(tightToken),
     }),
   });
   const refusedBody = (await refused.json()) as Record<string, unknown>;
