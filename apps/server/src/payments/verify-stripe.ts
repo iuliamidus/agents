@@ -178,8 +178,22 @@ function describeKeyShape(key: string | undefined): string {
     notes.length > 0 ? `  notes:   ${notes.join("; ")}` : "  notes:   none",
     "",
     key.includes("...") || key.trim().length < 40
-      ? "This is not a complete key — the edit to .env did not take effect, or the\npaste was partial. Check for a second STRIPE_SECRET_KEY line in .env (the\nlast one wins), and confirm you edited .env and not .env.example."
-      : "The key looks well-formed, so Stripe is rejecting a real key: it was likely\nrolled, deleted, or belongs to a different account than the dashboard you are\nreading.",
+      ? [
+          "This is not a complete key, so the value you edited into .env is not what",
+          "got loaded. In order of likelihood:",
+          "",
+          "  1. STRIPE_SECRET_KEY is exported in your shell. Node's --env-file does",
+          "     NOT override an already-set variable, so the shell silently wins.",
+          '     Check:  [ -n "$STRIPE_SECRET_KEY" ] && echo "set: ${#STRIPE_SECRET_KEY} chars"',
+          "     Fix:    unset STRIPE_SECRET_KEY",
+          "  2. A second STRIPE_SECRET_KEY line in .env — the last one wins.",
+          "  3. The edit went to .env.example, or the buffer was never saved.",
+        ].join("\n")
+      : [
+          "The key looks well-formed, so Stripe is rejecting a real key: it was likely",
+          "rolled, deleted, or belongs to a different account than the dashboard you",
+          "are reading.",
+        ].join("\n"),
   ].join("\n");
 }
 
