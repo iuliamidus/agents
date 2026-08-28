@@ -60,7 +60,20 @@ if (tracingEnabled) {
     // when the process exits. The long-running server overrides this below.
     exportMode: process.env.LANGFUSE_EXPORT_MODE === "batched" ? "batched" : "immediate",
   });
-  sdk = new NodeSDK({ spanProcessors: [processor] });
+  sdk = new NodeSDK({
+    spanProcessors: [processor],
+    // Without this every trace is attributed to
+    // "unknown_service:/path/to/node" — useless once the web app and any
+    // future worker also report into the same project.
+    serviceName: "openhouse-server",
+    // Disable OTel's host/process resource detectors. Left on, they stamp every
+    // trace's metadata with the machine name, a stable host UUID, the OS
+    // username and the full command line including absolute paths. That is
+    // noise in the UI, it is developer PII being shipped to a SaaS, and on a
+    // public-repo project it would end up in any screenshot of the trace view.
+    // Nothing we need to debug an agent run lives in those fields.
+    resourceDetectors: [],
+  });
   sdk.start();
 }
 

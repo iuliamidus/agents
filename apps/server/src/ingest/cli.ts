@@ -2,6 +2,7 @@
 // provider before any traced code is imported, or spans are silently dropped.
 import { flushTracing, shutdownTracing, tracingEnabled } from "../observability/instrumentation.js";
 
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { propagateAttributes } from "@langfuse/tracing";
 import { createDb } from "../db.js";
@@ -37,7 +38,13 @@ async function main(): Promise<void> {
       tags: ["ingestion", "catalog"],
       // Propagated metadata is string-valued only (values are dropped with a
       // warning otherwise) — the numeric totals live on the span output instead.
-      metadata: { sources_path: sourcesPath, source_count: String(sources.length) },
+      // Basename, not the absolute path: which config was used is the useful
+      // fact; /Users/<name>/... is developer PII shipped to a SaaS, for the
+      // same reason the host resource detectors are disabled.
+      metadata: {
+        sources_file: basename(sourcesPath),
+        source_count: String(sources.length),
+      },
     },
     () => runIngest(db, sources, fetcher),
   );
