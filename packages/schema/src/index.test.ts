@@ -33,7 +33,7 @@ const samples: Record<string, unknown> = {
     ...base,
     actor: "system",
     type: "run.created",
-    payload: { brief_text: "buy a kettle under £50" },
+    payload: { brief_text: "buy a kettle under £50", region: "uk", currency: "GBP" },
   },
   "brief.parsed": {
     ...base,
@@ -212,6 +212,26 @@ describe("validateEvent", () => {
   it("rejects an event whose actor does not match its type", () => {
     const wrongActor = { ...(samples["guardian.evaluated"] as object), actor: "scout" };
     expect(validateEvent(wrongActor).ok).toBe(false);
+  });
+
+  // Regions exist so the system never converts currency. The run's settlement
+  // currency therefore has to be recoverable from the trail itself, including
+  // when the brief named no budget at all.
+  it("records region and currency on run.created even with no budget in the brief", () => {
+    const result = validateEvent(samples["run.created"]);
+    expect(result.ok).toBe(true);
+    if (result.ok && result.event.type === "run.created") {
+      expect(result.event.payload.region).toBe("uk");
+      expect(result.event.payload.currency).toBe("GBP");
+    }
+  });
+
+  it("rejects an unknown region", () => {
+    const bad = {
+      ...(samples["run.created"] as { payload: object }),
+      payload: { brief_text: "x", region: "fr", currency: "EUR" },
+    };
+    expect(validateEvent(bad).ok).toBe(false);
   });
 
   it("rejects a negative seq (envelope constraint)", () => {
