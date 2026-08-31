@@ -1,8 +1,17 @@
 # Working catalog sources. Multi-store, machine-published data only (see
 # sources.example.yaml for the full field reference). Run: pnpm --filter
 # @openhouse/server ingest
+#
+# Grouped by settlement currency, because a run picks a region up front and
+# shops only the stores that settle in that region's currency. Nothing in this
+# system converts between currencies — see the Region docs in
+# packages/schema/src/primitives.ts for why.
+#
+# Stores that block automated access (Gymshark 403s, Bloom & Wild serves HTML)
+# are simply absent. We respect that rather than working around it (rule 6).
 
 sources:
+  # ── US / USD ──────────────────────────────────────────────────────────────
   - id: allbirds
     type: shopify
     merchant: Allbirds
@@ -32,5 +41,62 @@ sources:
     merchant: Naked & Famous Denim
     currency: USD
     domain: www.nakedandfamousdenim.com
+    max_pages: 1
+    rate_limit_ms: 500
+
+  # ── UK / GBP ──────────────────────────────────────────────────────────────
+  - id: lucyandyak
+    type: shopify
+    merchant: Lucy & Yak
+    currency: GBP
+    domain: lucyandyak.com
+    max_pages: 1
+    rate_limit_ms: 500
+
+  - id: finisterre
+    type: shopify
+    merchant: Finisterre
+    currency: GBP
+    domain: finisterre.com
+    max_pages: 1
+    rate_limit_ms: 500
+
+  - id: passenger
+    type: shopify
+    merchant: Passenger Clothing
+    currency: GBP
+    domain: passenger-clothing.com
+    max_pages: 1
+    rate_limit_ms: 500
+
+  - id: mous
+    type: shopify
+    merchant: Mous
+    currency: GBP
+    domain: www.mous.co
+    max_pages: 1
+    rate_limit_ms: 500
+
+  - id: beavertown
+    type: shopify
+    merchant: Beavertown Brewery
+    currency: GBP
+    domain: beavertownbrewery.co.uk
+    max_pages: 1
+    rate_limit_ms: 500
+
+  - id: pipandnut
+    type: shopify
+    merchant: Pip & Nut
+    currency: GBP
+    domain: www.pipandnut.com
+    max_pages: 1
+    rate_limit_ms: 500
+
+  - id: allplants
+    type: shopify
+    merchant: allplants
+    currency: GBP
+    domain: allplants.com
     max_pages: 1
     rate_limit_ms: 500

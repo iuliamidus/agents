@@ -104,9 +104,19 @@ export interface SearchOptions {
   minResults?: number;
 }
 
-// Find candidates for an intent. Out-of-stock items are excluded outright: a
-// candidate the Treasurer cannot buy is noise in the Analyst's comparison.
-export function searchCatalog(db: Db, intent: Intent, options: SearchOptions = {}): SearchResult {
+// Find candidates for an intent, within one currency.
+//
+// `currency` comes from the run's region and is a hard filter, never a
+// preference: the whole point of choosing a region up front is that a run only
+// ever sees stores it can actually settle with. Out-of-stock items are excluded
+// outright too — a candidate the Treasurer cannot buy is noise in the Analyst's
+// comparison, not an alternative worth recording a rejection reason for.
+export function searchCatalog(
+  db: Db,
+  intent: Intent,
+  currency: string,
+  options: SearchOptions = {},
+): SearchResult {
   const limit = options.limit ?? 12;
   const minResults = options.minResults ?? 3;
   const terms = toTerms(intent.item, ...intent.preferences);
@@ -115,16 +125,14 @@ export function searchCatalog(db: Db, intent: Intent, options: SearchOptions = {
     .select()
     .from(products)
     .all()
-    .filter((r) => r.availability !== "out_of_stock");
+    .filter((r) => r.availability !== "out_of_stock" && r.priceCurrency === currency);
 
   const scored = rows.map((row) => ({ row, score: score(row, terms) })).filter((s) => s.score > 0);
 
+  // Currency is already guaranteed by the region filter above, so the budget
+  // comparison is a pure amount comparison — no cross-currency case exists.
   const withinBudget = intent.budget
-    ? scored.filter(
-        (s) =>
-          s.row.priceCurrency === intent.budget?.currency &&
-          s.row.priceAmountMinor <= intent.budget.amount_minor,
-      )
+    ? scored.filter((s) => s.row.priceAmountMinor <= (intent.budget?.amount_minor ?? 0))
     : scored;
 
   // Explicit broadening rather than model judgment: if the budget filter starves
