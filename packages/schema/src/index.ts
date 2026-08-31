@@ -1,13 +1,17 @@
 import type { z } from "zod";
-import { type EventTypeName, eventSchemas } from "./events.js";
+import { type Event, type EventTypeName, eventSchemas } from "./events.js";
 
 export * from "./primitives.js";
 export * from "./products.js";
 export { Event, eventSchemas } from "./events.js";
 export type { EventTypeName } from "./events.js";
 
+// `event` is the fully-typed `Event` union, not `unknown`: validation is the one
+// place that has proved what the value is, so it is also the place that should
+// hand back a usable type. Callers that had to cast after validating were
+// re-introducing exactly the uncertainty the check just removed.
 export type ValidateEventResult =
-  | { ok: true; type: EventTypeName; event: unknown }
+  | { ok: true; type: EventTypeName; event: Event }
   | { ok: false; error: string };
 
 // Validate an unknown value against the event registry by dispatching on `type`.
@@ -29,5 +33,8 @@ export function validateEvent(input: unknown): ValidateEventResult {
   if (!parsed.success) {
     return { ok: false, error: parsed.error.message };
   }
-  return { ok: true, type: type as EventTypeName, event: parsed.data };
+  // Safe: every member of `eventSchemas` is a member of the `Event` union, so a
+  // value that parsed against one of them is an `Event`. TypeScript cannot see
+  // that through the string-keyed lookup above.
+  return { ok: true, type: type as EventTypeName, event: parsed.data as Event };
 }

@@ -218,4 +218,19 @@ describe("validateEvent", () => {
     const badSeq = { ...(samples["run.created"] as object), seq: -1 };
     expect(validateEvent(badSeq).ok).toBe(false);
   });
+
+  // Validation is the one place that has proved what the value is, so it should
+  // hand back a usable type rather than `unknown`. This test is really a
+  // compile-time assertion: narrowing on `type` must give access to that
+  // event's own payload fields with no cast.
+  it("returns a typed Event that narrows on the type discriminator", () => {
+    const result = validateEvent(samples["analyst.decided"]);
+    expect(result.ok).toBe(true);
+    if (result.ok && result.event.type === "analyst.decided") {
+      // Reaching these fields without a cast is the point of the test.
+      expect(result.event.payload.rationale).toBeTypeOf("string");
+      expect(Array.isArray(result.event.payload.alternatives_rejected)).toBe(true);
+      expect(result.event.actor).toBe("analyst");
+    }
+  });
 });
