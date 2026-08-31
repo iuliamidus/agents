@@ -15,6 +15,7 @@
     "verify:stripe": "tsx --env-file=../../.env src/payments/verify-stripe.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.122.0",
     "@hono/node-server": "^1.13.7",
     "@langfuse/otel": "5.11.0",
     "@langfuse/tracing": "5.11.0",
