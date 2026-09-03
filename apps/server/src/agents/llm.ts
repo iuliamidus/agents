@@ -7,6 +7,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { startObservation } from "@langfuse/tracing";
+import type { ResolvedPrompt } from "../prompts/index.js";
 
 // Per-role models. The Analyst reasons and its rationale is rendered verbatim in
 // the demo, so it gets the strongest model; Scout and Treasurer mostly shuffle
@@ -37,6 +38,12 @@ export interface LlmRequest {
   messages: Anthropic.MessageParam[];
   tools?: Anthropic.Tool[];
   maxTokens?: number;
+  /**
+   * Which prompt produced this call. Recorded on the generation so a decision's
+   * trail says which instructions were in force — "why did it decide that?" is
+   * unanswerable otherwise.
+   */
+  prompt?: ResolvedPrompt;
 }
 
 export interface LlmClient {
@@ -54,7 +61,21 @@ export class AnthropicLlmClient implements LlmClient {
     // can read off a dashboard rather than a guess.
     const generation = startObservation(
       `${req.role}-completion`,
-      { model, input: req.messages },
+      {
+        model,
+        input: req.messages,
+        ...(req.prompt
+          ? {
+              prompt: {
+                name: req.prompt.name,
+                // Langfuse's link expects a version number; the committed
+                // fallback has none, and `isFallback` is how the trail says so.
+                version: req.prompt.version ?? 0,
+                isFallback: req.prompt.isFallback,
+              },
+            }
+          : {}),
+      },
       { asType: "generation" },
     );
 
