@@ -9,8 +9,9 @@ import {
   ProductRef,
   ProposedAction,
   Rail,
+  Region,
   RuleVerdict,
-} from "./primitives.js";
+} from "./primitives";
 
 // Every event carries the same envelope: which run it belongs to, its ordinal
 // position in that run's stream, when it happened, and who acted. `type` is the
@@ -39,8 +40,13 @@ function defineEvent<T extends string, P extends z.ZodRawShape>(
 
 // ── Run lifecycle ──────────────────────────────────────────────────────────
 
+// `region` and `currency` are on the run's first event, not derived later from
+// the intent's budget: a brief need not name a budget, and a run whose
+// settlement currency is unrecoverable from its own trail is not auditable.
 const RunCreated = defineEvent("run.created", "system", {
   brief_text: z.string(),
+  region: Region,
+  currency: z.string().length(3),
 });
 
 const BriefParsed = defineEvent("brief.parsed", "system", {

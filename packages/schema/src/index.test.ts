@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventSchemas, validateEvent } from "./index.js";
+import { eventSchemas, validateEvent } from "./index";
 
 // Envelope fields every valid sample below shares.
 const base = { run_id: "run_1", seq: 0, ts: "2026-07-20T10:00:00.000Z" };
@@ -33,7 +33,7 @@ const samples: Record<string, unknown> = {
     ...base,
     actor: "system",
     type: "run.created",
-    payload: { brief_text: "buy a kettle under £50" },
+    payload: { brief_text: "buy a kettle under £50", region: "uk", currency: "GBP" },
   },
   "brief.parsed": {
     ...base,
@@ -214,8 +214,43 @@ describe("validateEvent", () => {
     expect(validateEvent(wrongActor).ok).toBe(false);
   });
 
+  // Regions exist so the system never converts currency. The run's settlement
+  // currency therefore has to be recoverable from the trail itself, including
+  // when the brief named no budget at all.
+  it("records region and currency on run.created even with no budget in the brief", () => {
+    const result = validateEvent(samples["run.created"]);
+    expect(result.ok).toBe(true);
+    if (result.ok && result.event.type === "run.created") {
+      expect(result.event.payload.region).toBe("uk");
+      expect(result.event.payload.currency).toBe("GBP");
+    }
+  });
+
+  it("rejects an unknown region", () => {
+    const bad = {
+      ...(samples["run.created"] as { payload: object }),
+      payload: { brief_text: "x", region: "fr", currency: "EUR" },
+    };
+    expect(validateEvent(bad).ok).toBe(false);
+  });
+
   it("rejects a negative seq (envelope constraint)", () => {
     const badSeq = { ...(samples["run.created"] as object), seq: -1 };
     expect(validateEvent(badSeq).ok).toBe(false);
+  });
+
+  // Validation is the one place that has proved what the value is, so it should
+  // hand back a usable type rather than `unknown`. This test is really a
+  // compile-time assertion: narrowing on `type` must give access to that
+  // event's own payload fields with no cast.
+  it("returns a typed Event that narrows on the type discriminator", () => {
+    const result = validateEvent(samples["analyst.decided"]);
+    expect(result.ok).toBe(true);
+    if (result.ok && result.event.type === "analyst.decided") {
+      // Reaching these fields without a cast is the point of the test.
+      expect(result.event.payload.rationale).toBeTypeOf("string");
+      expect(Array.isArray(result.event.payload.alternatives_rejected)).toBe(true);
+      expect(result.event.actor).toBe("analyst");
+    }
   });
 });

@@ -8,6 +8,13 @@
       "when": 1785604304801,
       "tag": "0000_busy_ikaris",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1788207676239,
+      "tag": "0001_faulty_princess_powerful",
+      "breakpoints": true
     }
   ]
 }

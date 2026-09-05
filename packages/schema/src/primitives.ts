@@ -24,6 +24,29 @@ export const Money = z.object({
 });
 export type Money = z.infer<typeof Money>;
 
+// The shopper's region, chosen up front exactly as on a real storefront.
+//
+// This is how the system avoids currency conversion, and that is a deliberate
+// architectural choice rather than a shortcut. Converting would put a
+// time-varying third-party FX rate inside the Guardian's verdicts (was £50 the
+// cap, at whose rate, at what second?), give the stale-quote guard a second axis
+// where sterling moving trips a control meant for merchants repricing, and make
+// the audited amount differ from the amount actually settled. Picking a region
+// keeps catalog, budget, policy and settlement in one currency end to end.
+export const Region = z.enum(["uk", "us"]);
+export type Region = z.infer<typeof Region>;
+
+// A region's settlement currency and display label. Both renderers and the
+// server read this, so it lives with the schema rather than in app config.
+export const REGIONS: Record<Region, { label: string; currency: string }> = {
+  uk: { label: "United Kingdom", currency: "GBP" },
+  us: { label: "United States", currency: "USD" },
+};
+
+export function currencyForRegion(region: Region): string {
+  return REGIONS[region].currency;
+}
+
 // Where a piece of catalog data came from — carried so both renderers (and any
 // auditor) can trace a candidate back to the exact page it was ingested from.
 export const Provenance = z.object({

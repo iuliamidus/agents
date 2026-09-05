@@ -1,4 +1,10 @@
+// Tracing setup must come first: OpenTelemetry has to install its global
+// provider before any traced code is imported, or spans are silently dropped.
+import { flushTracing, shutdownTracing, tracingEnabled } from "../observability/instrumentation.js";
+
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { propagateAttributes } from "@langfuse/tracing";
 import { createDb } from "../db.js";
 import { createFetcher } from "./fetcher.js";
 import { runIngest } from "./pipeline.js";
@@ -14,8 +20,34 @@ async function main(): Promise<void> {
   const db = createDb();
   const fetcher = createFetcher({ cacheDir: "data/cache" });
 
-  console.log(`ingesting ${sources.length} source(s) from ${sourcesPath}\n`);
-  const summaries = await runIngest(db, sources, fetcher);
+  console.log(`ingesting ${sources.length} source(s) from ${sourcesPath}`);
+  // Tracing being off is a legitimate state, not an error — but silence about
+  // it is how you spend an afternoon wondering where your traces went.
+  console.log(
+    tracingEnabled
+      ? "tracing: on (Langfuse)\n"
+      : "tracing: off (set LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY in .env)\n",
+  );
+
+  // Trace-level attributes. `tags` are the business dimensions we would filter
+  // a dashboard by; the run is not tied to a user or a conversation, so no
+  // userId or sessionId here — W3's agent runs will set both.
+  const summaries = await propagateAttributes(
+    {
+      traceName: "ingest-catalog",
+      tags: ["ingestion", "catalog"],
+      // Propagated metadata is string-valued only (values are dropped with a
+      // warning otherwise) — the numeric totals live on the span output instead.
+      // Basename, not the absolute path: which config was used is the useful
+      // fact; /Users/<name>/... is developer PII shipped to a SaaS, for the
+      // same reason the host resource detectors are disabled.
+      metadata: {
+        sources_file: basename(sourcesPath),
+        source_count: String(sources.length),
+      },
+    },
+    () => runIngest(db, sources, fetcher),
+  );
 
   let totalAdded = 0;
   let totalUpdated = 0;
@@ -32,7 +64,16 @@ async function main(): Promise<void> {
   );
 }
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+// Flush on both paths: a short-lived process that exits without flushing loses
+// the tail of the run, which is usually the part you wanted to look at.
+main()
+  .then(async () => {
+    await flushTracing();
+    await shutdownTracing();
+  })
+  .catch(async (err) => {
+    console.error(err instanceof Error ? err.message : err);
+    await flushTracing();
+    await shutdownTracing();
+    process.exit(1);
+  });
