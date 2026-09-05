@@ -3,6 +3,7 @@ import { streamSSE } from "hono/streaming";
 import { createAcpRoutes } from "./acp/routes.js";
 import type { LlmClient } from "./agents/llm.js";
 import { createRunRoutes } from "./agents/routes.js";
+import { type TokenSource, tokenSourceFromEnv } from "./agents/tokens.js";
 import type { Db } from "./db.js";
 import { FakePaymentHandler, type PaymentHandler } from "./payments/handler.js";
 
@@ -10,6 +11,8 @@ export interface AppDeps {
   db: Db;
   /** Null when no ANTHROPIC_API_KEY is set; run endpoints then return 503. */
   llm?: LlmClient | null;
+  /** Buyer-side payment token minting; defaults from the environment. */
+  tokens?: TokenSource;
   // Defaults to the fake handler so local runs and tests work without secrets.
   payments?: PaymentHandler;
 }
@@ -17,7 +20,12 @@ export interface AppDeps {
 // Build the Hono app from its dependencies. Kept dependency-injected (db,
 // payments) so tests can drive it via app.request() with an in-memory DB and a
 // swapped-in payment handler — no socket, no real processor.
-export function createApp({ db, payments = new FakePaymentHandler(), llm = null }: AppDeps): Hono {
+export function createApp({
+  db,
+  payments = new FakePaymentHandler(),
+  llm = null,
+  tokens = tokenSourceFromEnv(),
+}: AppDeps): Hono {
   const app = new Hono();
 
   app.get("/healthz", (c) => c.json({ ok: true }));
@@ -36,7 +44,7 @@ export function createApp({ db, payments = new FakePaymentHandler(), llm = null 
   app.route("/", createAcpRoutes(db, payments));
 
   // Agent runs: create, read, and tail the event stream.
-  app.route("/", createRunRoutes(db, llm, payments));
+  app.route("/", createRunRoutes(db, llm, payments, tokens));
 
   return app;
 }

@@ -11,7 +11,7 @@ import {
   Rail,
   Region,
   RuleVerdict,
-} from "./primitives.js";
+} from "./primitives";
 
 // Every event carries the same envelope: which run it belongs to, its ordinal
 // position in that run's stream, when it happened, and who acted. `type` is the

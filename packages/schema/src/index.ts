@@ -1,10 +1,10 @@
 import type { z } from "zod";
-import { type Event, type EventTypeName, eventSchemas } from "./events.js";
+import { type Event, type EventTypeName, eventSchemas } from "./events";
 
-export * from "./primitives.js";
-export * from "./products.js";
-export { Event, eventSchemas } from "./events.js";
-export type { EventTypeName } from "./events.js";
+export * from "./primitives";
+export * from "./products";
+export { Event, eventSchemas } from "./events";
+export type { EventTypeName } from "./events";
 
 // `event` is the fully-typed `Event` union, not `unknown`: validation is the one
 // place that has proved what the value is, so it is also the place that should

@@ -10,6 +10,7 @@ import type { PaymentHandler } from "../payments/handler.js";
 import { type EventListener, createEmitter } from "./emit.js";
 import type { LlmClient } from "./llm.js";
 import { parseIntent, runAnalyst, runScout, runTreasurer } from "./roles.js";
+import { FakeTokenSource, type TokenSource } from "./tokens.js";
 import { checkoutTools } from "./tools/checkout.js";
 import { type AgentContext, type RunState, type ToolMiddleware, applyMiddleware } from "./types.js";
 
@@ -17,6 +18,8 @@ export interface RunOptions {
   db: Db;
   llm: LlmClient;
   payments: PaymentHandler;
+  /** Mints the buyer-side payment token. Defaults to the fake source. */
+  tokens?: TokenSource;
   brief: string;
   region: Region;
   listener?: EventListener;
@@ -36,6 +39,7 @@ export interface RunResult {
 
 export async function startRun(options: RunOptions): Promise<RunResult> {
   const { db, llm, payments, brief, region, listener, middleware = [] } = options;
+  const tokens = options.tokens ?? new FakeTokenSource();
   const runId = options.runId ?? `run_${crypto.randomUUID()}`;
   const currency = REGIONS[region].currency;
   const now = new Date().toISOString();
@@ -101,7 +105,12 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
 
       await step("analyst", () => runAnalyst(ctx, llm, currency));
       await step("treasurer", () =>
-        runTreasurer(ctx, llm, applyMiddleware(checkoutTools(payments), middleware), currency),
+        runTreasurer(
+          ctx,
+          llm,
+          applyMiddleware(checkoutTools(payments, tokens), middleware),
+          currency,
+        ),
       );
 
       const chosen = state.chosen;

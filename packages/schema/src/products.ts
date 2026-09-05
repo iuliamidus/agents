@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Money, Provenance } from "./primitives.js";
+import { Money, Provenance } from "./primitives";
 
 // The canonical catalog item. Ingestion (W2) normalizes every source — JSON-LD
 // pages, Shopify products.json, static files — into exactly this shape, and the

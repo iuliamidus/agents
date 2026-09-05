@@ -14,6 +14,7 @@ import { events, runs } from "../db/schema.js";
 import type { PaymentHandler } from "../payments/handler.js";
 import type { LlmClient } from "./llm.js";
 import { startRun } from "./run.js";
+import type { TokenSource } from "./tokens.js";
 
 const CreateRunRequest = z.object({
   brief: z.string().min(3).max(500),
@@ -66,7 +67,12 @@ function loadEvents(db: Db, runId: string): Event[] {
     });
 }
 
-export function createRunRoutes(db: Db, llm: LlmClient | null, payments: PaymentHandler): Hono {
+export function createRunRoutes(
+  db: Db,
+  llm: LlmClient | null,
+  payments: PaymentHandler,
+  tokens: TokenSource,
+): Hono {
   const app = new Hono();
 
   app.post("/runs", async (c) => {
@@ -92,6 +98,7 @@ export function createRunRoutes(db: Db, llm: LlmClient | null, payments: Payment
       db,
       llm,
       payments,
+      tokens,
       brief,
       region,
       runId,

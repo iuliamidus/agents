@@ -8,6 +8,7 @@
 import { z } from "zod/v4";
 import { completeCheckoutSession, createCheckoutSession } from "../../acp/service.js";
 import type { PaymentHandler } from "../../payments/handler.js";
+import type { TokenSource } from "../tokens.js";
 import type { Tool } from "../types.js";
 
 // Quantity is a closed set rather than a bounded integer. Two reasons:
@@ -27,7 +28,7 @@ const CompleteInput = z.object({
   checkout_session_id: z.string(),
 });
 
-export function checkoutTools(payments: PaymentHandler): Tool[] {
+export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): Tool[] {
   const create: Tool<z.infer<typeof CreateInput>, unknown> = {
     name: "create_checkout_session",
     description:
@@ -72,17 +73,23 @@ export function checkoutTools(payments: PaymentHandler): Tool[] {
     description: "Pay for an open checkout session and confirm the order.",
     inputSchema: CompleteInput,
     async handler(input, ctx) {
+      // Scope the token to what the Analyst decided, not to what the cart now
+      // says. If the Treasurer has since inflated the quantity, the amounts
+      // diverge and Stripe — not us — refuses the charge.
+      const decided = ctx.state.chosen?.price;
+      if (!decided) throw new Error("no decided amount to scope a payment token to");
+      const token = await tokens.mint({
+        maxAmountMinor: decided.amount_minor,
+        currency: decided.currency,
+        runId: ctx.state.runId,
+      });
+
       const result = await completeCheckoutSession(
         ctx.db,
         input.checkout_session_id,
         {
           payment_data: {
-            instrument: {
-              type: "card",
-              // Test-mode shared payment token. W7 replaces this with a real
-              // per-purchase SPT minted against the run's budget.
-              credential: { type: "spt", token: `spt_openhouse_${ctx.state.runId}` },
-            },
+            instrument: { type: "card", credential: { type: "spt", token } },
           },
         },
         payments,

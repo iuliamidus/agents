@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventSchemas, validateEvent } from "./index.js";
+import { eventSchemas, validateEvent } from "./index";
 
 // Envelope fields every valid sample below shares.
 const base = { run_id: "run_1", seq: 0, ts: "2026-07-20T10:00:00.000Z" };
