@@ -177,6 +177,19 @@ export function llmFromEnv(env: NodeJS.ProcessEnv = process.env): LlmClient | nu
   // workspace-scoped key already carries that and needs no header. Supporting
   // both means either kind of key from the Console just works.
   const workspaceId = env.ANTHROPIC_WORKSPACE_ID?.trim();
+
+  // Two adjacent fields, one a secret and one not, is a paste error waiting to
+  // happen — and the API's answer ("header must be a valid workspace ID") names
+  // neither field. Catch it here, where we can, and never send a credential as
+  // a header value.
+  if (workspaceId && /^sk-ant-/.test(workspaceId)) {
+    throw new Error(
+      "ANTHROPIC_WORKSPACE_ID contains an API key, not a workspace id. That key " +
+        "has been placed in a field meant for a non-secret value — rotate it. A " +
+        "workspace-scoped key needs no workspace id: put the key in " +
+        "ANTHROPIC_API_KEY and leave ANTHROPIC_WORKSPACE_ID empty.",
+    );
+  }
   return new AnthropicLlmClient(
     new Anthropic({
       apiKey: key,
