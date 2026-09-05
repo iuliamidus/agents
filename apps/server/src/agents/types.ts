@@ -1,5 +1,5 @@
 import type { Event, Intent, Product } from "@openhouse/schema";
-import type { z } from "zod";
+import type { z } from "zod/v4";
 import type { Db } from "../db.js";
 
 // ── Tools ───────────────────────────────────────────────────────────────────

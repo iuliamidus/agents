@@ -6,7 +6,9 @@
 // SDK reference bundled with the claude-api skill.
 
 import Anthropic from "@anthropic-ai/sdk";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { startObservation } from "@langfuse/tracing";
+import type { z } from "zod/v4";
 import type { ResolvedPrompt } from "../prompts/index.js";
 
 // Per-role models. The Analyst reasons and its rationale is rendered verbatim in
@@ -48,6 +50,12 @@ export interface LlmRequest {
 
 export interface LlmClient {
   complete(req: LlmRequest): Promise<Anthropic.Message>;
+  /**
+   * Complete with a guaranteed JSON shape. Used where the result feeds a typed
+   * event payload — the model's job there is to fill a schema, and letting it
+   * choose the envelope only creates parsing failures to handle later.
+   */
+  parse<T>(req: LlmRequest & { schema: z.ZodType<T> }): Promise<T>;
 }
 
 export class AnthropicLlmClient implements LlmClient {
@@ -61,21 +69,7 @@ export class AnthropicLlmClient implements LlmClient {
     // can read off a dashboard rather than a guess.
     const generation = startObservation(
       `${req.role}-completion`,
-      {
-        model,
-        input: req.messages,
-        ...(req.prompt
-          ? {
-              prompt: {
-                name: req.prompt.name,
-                // Langfuse's link expects a version number; the committed
-                // fallback has none, and `isFallback` is how the trail says so.
-                version: req.prompt.version ?? 0,
-                isFallback: req.prompt.isFallback,
-              },
-            }
-          : {}),
-      },
+      { model, input: req.messages, ...promptLink(req.prompt) },
       { asType: "generation" },
     );
 
@@ -91,25 +85,7 @@ export class AnthropicLlmClient implements LlmClient {
           : {}),
       });
 
-      // Cache reads are ~10% the price of fresh input tokens, so reporting them
-      // separately is the difference between a real cost figure and a wrong one.
-      const usage = message.usage;
-      generation
-        .update({
-          output: message.content,
-          usageDetails: {
-            input: usage.input_tokens,
-            output: usage.output_tokens,
-            total: usage.input_tokens + usage.output_tokens,
-            ...(usage.cache_read_input_tokens
-              ? { cache_read_input_tokens: usage.cache_read_input_tokens }
-              : {}),
-            ...(usage.cache_creation_input_tokens
-              ? { cache_creation_input_tokens: usage.cache_creation_input_tokens }
-              : {}),
-          },
-        })
-        .end();
+      generation.update({ output: message.content, ...usageOf(message) }).end();
 
       return message;
     } catch (err) {
@@ -119,6 +95,74 @@ export class AnthropicLlmClient implements LlmClient {
       throw err;
     }
   }
+
+  async parse<T>(req: LlmRequest & { schema: z.ZodType<T> }): Promise<T> {
+    const model = MODELS[req.role];
+    const generation = startObservation(
+      `${req.role}-completion`,
+      { model, input: req.messages, ...promptLink(req.prompt) },
+      { asType: "generation" },
+    );
+
+    try {
+      const response = await this.client.messages.parse({
+        model,
+        max_tokens: req.maxTokens ?? 16000,
+        system: req.system,
+        messages: req.messages,
+        output_config: {
+          format: zodOutputFormat(req.schema),
+          ...(isClaude5Family(model) ? { effort: "high" as const } : {}),
+        },
+        ...(isClaude5Family(model) ? { thinking: { type: "adaptive" as const } } : {}),
+      });
+
+      // parsed_output is null when the model could not satisfy the schema. That
+      // is a hard failure here, not something to paper over: every caller feeds
+      // the result straight into a typed event payload.
+      if (!response.parsed_output) {
+        throw new Error(`${req.role}: model returned no output matching the required schema`);
+      }
+
+      generation.update({ output: response.parsed_output, ...usageOf(response) }).end();
+      return response.parsed_output;
+    } catch (err) {
+      generation
+        .update({ level: "ERROR", statusMessage: err instanceof Error ? err.message : String(err) })
+        .end();
+      throw err;
+    }
+  }
+}
+
+// Cache reads are ~10% the price of fresh input tokens, so reporting them
+// separately is the difference between a real cost figure and a wrong one.
+function usageOf(message: { usage: Anthropic.Usage }) {
+  const u = message.usage;
+  return {
+    usageDetails: {
+      input: u.input_tokens,
+      output: u.output_tokens,
+      total: u.input_tokens + u.output_tokens,
+      ...(u.cache_read_input_tokens ? { cache_read_input_tokens: u.cache_read_input_tokens } : {}),
+      ...(u.cache_creation_input_tokens
+        ? { cache_creation_input_tokens: u.cache_creation_input_tokens }
+        : {}),
+    },
+  };
+}
+
+function promptLink(prompt: ResolvedPrompt | undefined) {
+  if (!prompt) return {};
+  return {
+    prompt: {
+      name: prompt.name,
+      // Langfuse's link expects a version number; the committed fallback has
+      // none, and `isFallback` is how the trail says so.
+      version: prompt.version ?? 0,
+      isFallback: prompt.isFallback,
+    },
+  };
 }
 
 // Build the real client, or null when no key is configured so the caller can
@@ -128,5 +172,15 @@ export class AnthropicLlmClient implements LlmClient {
 export function llmFromEnv(env: NodeJS.ProcessEnv = process.env): LlmClient | null {
   const key = env.ANTHROPIC_API_KEY;
   if (!key || key.trim().length < 20) return null;
-  return new AnthropicLlmClient(new Anthropic({ apiKey: key }));
+
+  // An org-level key must name the workspace it is spending against; a
+  // workspace-scoped key already carries that and needs no header. Supporting
+  // both means either kind of key from the Console just works.
+  const workspaceId = env.ANTHROPIC_WORKSPACE_ID?.trim();
+  return new AnthropicLlmClient(
+    new Anthropic({
+      apiKey: key,
+      ...(workspaceId ? { defaultHeaders: { "anthropic-workspace-id": workspaceId } } : {}),
+    }),
+  );
 }

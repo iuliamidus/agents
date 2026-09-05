@@ -1,11 +1,15 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { createAcpRoutes } from "./acp/routes.js";
+import type { LlmClient } from "./agents/llm.js";
+import { createRunRoutes } from "./agents/routes.js";
 import type { Db } from "./db.js";
 import { FakePaymentHandler, type PaymentHandler } from "./payments/handler.js";
 
 export interface AppDeps {
   db: Db;
+  /** Null when no ANTHROPIC_API_KEY is set; run endpoints then return 503. */
+  llm?: LlmClient | null;
   // Defaults to the fake handler so local runs and tests work without secrets.
   payments?: PaymentHandler;
 }
@@ -13,7 +17,7 @@ export interface AppDeps {
 // Build the Hono app from its dependencies. Kept dependency-injected (db,
 // payments) so tests can drive it via app.request() with an in-memory DB and a
 // swapped-in payment handler — no socket, no real processor.
-export function createApp({ db, payments = new FakePaymentHandler() }: AppDeps): Hono {
+export function createApp({ db, payments = new FakePaymentHandler(), llm = null }: AppDeps): Hono {
   const app = new Hono();
 
   app.get("/healthz", (c) => c.json({ ok: true }));
@@ -30,6 +34,9 @@ export function createApp({ db, payments = new FakePaymentHandler() }: AppDeps):
 
   // ACP merchant endpoints (checkout sessions).
   app.route("/", createAcpRoutes(db, payments));
+
+  // Agent runs: create, read, and tail the event stream.
+  app.route("/", createRunRoutes(db, llm, payments));
 
   return app;
 }

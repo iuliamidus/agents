@@ -13,7 +13,8 @@
     "db:seed": "tsx src/db/seed.ts",
     "ingest": "tsx --env-file-if-exists=../../.env src/ingest/cli.ts",
     "verify:stripe": "tsx --env-file=../../.env src/payments/verify-stripe.ts",
-    "prompts:push": "tsx --env-file-if-exists=../../.env src/prompts/push.ts"
+    "prompts:push": "tsx --env-file-if-exists=../../.env src/prompts/push.ts",
+    "run:brief": "tsx --env-file-if-exists=../../.env src/agents/cli.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.122.0",

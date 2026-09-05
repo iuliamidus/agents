@@ -1,0 +1,62 @@
+// The shapes the models must return.
+//
+// These are deliberately *not* the domain types from @openhouse/schema, and the
+// distinction is worth keeping straight:
+//
+//   * these schemas are a contract with the model — "fill this in";
+//   * @openhouse/schema is the contract with the system — "this is what we store
+//     and render", enforced by validateEvent at the emitter.
+//
+// Every model output crosses that boundary and is re-validated on the way in, so
+// a model that returns something plausible-but-wrong still cannot corrupt the
+// event log. Keeping them separate also means the model's output contract can be
+// loosened or tightened for prompting reasons without touching the audit schema.
+//
+// They import from `zod/v4` because that is what the Anthropic SDK's
+// zodOutputFormat helper types against; zod 3.25 ships both APIs. The domain
+// schema stays on classic zod.
+
+import { z } from "zod/v4";
+
+// ── Intent parsing ──────────────────────────────────────────────────────────
+//
+// Mirrors @openhouse/schema's Intent. Money is minor units of the run's
+// currency, which the prompt states — the model never picks a currency, because
+// the region already did.
+export const IntentOutput = z.object({
+  item: z.string().describe("Short searchable noun phrase, in the words a shop would use"),
+  constraints: z.array(z.string()).describe("Hard requirements a purchase must satisfy"),
+  preferences: z.array(z.string()).describe("Soft desires that make one option better"),
+  budget_minor: z
+    .number()
+    .int()
+    .nullable()
+    .describe("Maximum the shopper will pay, in minor units, or null if none was stated"),
+});
+export type IntentOutput = z.infer<typeof IntentOutput>;
+
+// ── Analyst decision ────────────────────────────────────────────────────────
+//
+// The shape behind analyst.decided. `alternatives_rejected` is required and the
+// prompt explains why: it is what makes the purchase auditable rather than
+// merely recorded.
+export const AnalystOutput = z.object({
+  chosen_product_id: z.string().describe("id of the chosen candidate, exactly as given"),
+  score: z.number().describe("0-100 confidence that this is the right buy"),
+  rationale: z
+    .string()
+    .describe("Why this item, in plain language, referring to the specific need it meets"),
+  criteria: z
+    .array(z.object({ name: z.string(), weight: z.number() }))
+    .describe("What was weighed, and how heavily"),
+  alternatives_rejected: z
+    .array(
+      z.object({
+        product_id: z.string(),
+        score: z.number().nullable(),
+        reason: z.string().describe("The actual reason, not 'not the best fit'"),
+      }),
+    )
+    .describe("Every serious candidate not chosen, each with a real reason"),
+});
+export type AnalystOutput = z.infer<typeof AnalystOutput>;
