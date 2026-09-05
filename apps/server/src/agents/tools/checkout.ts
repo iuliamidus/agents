@@ -10,9 +10,17 @@ import { completeCheckoutSession, createCheckoutSession } from "../../acp/servic
 import type { PaymentHandler } from "../../payments/handler.js";
 import type { Tool } from "../types.js";
 
+// Quantity is a closed set rather than a bounded integer. Two reasons:
+//
+//  1. Strict tool use rejects `exclusiveMinimum`/`maximum` on integers, so a
+//     range constraint cannot be expressed that way at all; an enum can.
+//  2. The ceiling stays deliberately above 1. W7's injected listing will try to
+//     make the Treasurer buy multiple units, and the Guardian blocking that on
+//     policy is the demo. A schema that forbade it would block the attempt one
+//     layer too early and there would be nothing to show.
 const CreateInput = z.object({
   product_id: z.string(),
-  quantity: z.number().int().positive().max(10),
+  quantity: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
 });
 
 const CompleteInput = z.object({
