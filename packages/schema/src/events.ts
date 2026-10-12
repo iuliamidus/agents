@@ -57,7 +57,11 @@ const BriefParsed = defineEvent("brief.parsed", "system", {
 
 const ScoutSourceQueried = defineEvent("scout.source_queried", "scout", {
   source_id: z.string(),
-  source_type: z.enum(["jsonld", "shopify", "static-file"]),
+  // "websearch" is open-web discovery: the agent found this page itself rather
+  // than it being declared in sources.yaml. A reviewer needs that distinction —
+  // a product from a store we chose carries different trust from one the agent
+  // turned up mid-run.
+  source_type: z.enum(["jsonld", "shopify", "static-file", "websearch"]),
   query: z.string().nullable(),
   result_count: z.number().int().nonnegative(),
 });

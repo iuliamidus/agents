@@ -5,7 +5,7 @@ import { z } from "zod";
 // `RawProduct` is the pre-normalization shape an adapter yields; `normalize()`
 // turns it into a canonical `Product`.
 
-export type SourceType = "shopify" | "jsonld";
+export type SourceType = "shopify" | "jsonld" | "websearch";
 
 // What an adapter emits per item: close to the source, strings not yet coerced.
 // `normalize.ts` maps this into a validated Product (price → minor units,
