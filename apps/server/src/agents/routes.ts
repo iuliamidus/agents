@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { Db } from "../db.js";
 import { events, runs } from "../db/schema.js";
 import type { PaymentHandler } from "../payments/handler.js";
+import type { DiscoveryDeps } from "./discover.js";
 import type { LlmClient } from "./llm.js";
 import { startRun } from "./run.js";
 import type { TokenSource } from "./tokens.js";
@@ -19,6 +20,9 @@ import type { TokenSource } from "./tokens.js";
 const CreateRunRequest = z.object({
   brief: z.string().min(3).max(500),
   region: Region.default("uk"),
+  // Opt-in per run rather than a server-wide setting: whether to reach outside
+  // the declared catalogue is a property of the request, not the deployment.
+  discover: z.boolean().default(false),
 });
 
 // In-process fan-out. One entry per run currently being watched; a run with no
@@ -72,6 +76,7 @@ export function createRunRoutes(
   llm: LlmClient | null,
   payments: PaymentHandler,
   tokens: TokenSource,
+  discovery?: DiscoveryDeps,
 ): Hono {
   const app = new Hono();
 
@@ -88,7 +93,7 @@ export function createRunRoutes(
     if (!parsed.success) {
       return c.json({ error: "invalid request", detail: parsed.error.message }, 400);
     }
-    const { brief, region } = parsed.data;
+    const { brief, region, discover } = parsed.data;
 
     // The id is minted here so the response can carry it immediately: a run
     // takes tens of seconds, and the client watches the event stream rather
@@ -102,6 +107,7 @@ export function createRunRoutes(
       brief,
       region,
       runId,
+      ...(discover && discovery ? { discovery } : {}),
       listener: (event) => publish(event.run_id, event),
     }).catch((err) => {
       // startRun records its own failures as run.blocked events; this only

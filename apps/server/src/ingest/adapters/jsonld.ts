@@ -78,6 +78,36 @@ export interface JsonLdConfig {
   rateLimitMs?: number;
 }
 
+// Extract every schema.org Product on one page. Shared by the declared-URL
+// adapter below and by open-web discovery, which fetches pages it found itself
+// and runs exactly this extractor over them — the trust boundary differs, the
+// parsing does not.
+//
+// Only `application/ld+json` is read. Never the rendered HTML (CLAUDE.md rule 6).
+export function productsFromJsonLd(html: string, pageUrl: string): RawProduct[] {
+  const out: RawProduct[] = [];
+  for (const node of extractBlocks(html).flatMap(flatten).filter(isProduct)) {
+    const offer = readOffer(node.offers);
+    if (!offer) continue; // no price → nothing to sell
+    const sku = typeof node.sku === "string" ? node.sku : null;
+    const name = typeof node.name === "string" ? node.name : "";
+    out.push({
+      nativeId: sku ?? new URL(pageUrl).pathname,
+      title: name,
+      description: typeof node.description === "string" ? node.description : "",
+      priceDecimal: offer.priceDecimal,
+      currency: offer.currency,
+      category: typeof node.category === "string" ? node.category : null,
+      tags: [],
+      imageUrl: firstImageUrl(node.image),
+      available: null,
+      availabilityText: offer.availabilityText,
+      url: pageUrl,
+    });
+  }
+  return out;
+}
+
 export function jsonLdAdapter(config: JsonLdConfig, fetcher: Fetcher): CatalogSource {
   async function* discover(): AsyncIterable<RawProduct> {
     for (const pageUrl of config.urls) {
@@ -85,27 +115,7 @@ export function jsonLdAdapter(config: JsonLdConfig, fetcher: Fetcher): CatalogSo
         sourceId: config.id,
         rateLimitMs: config.rateLimitMs,
       });
-      const products = extractBlocks(html).flatMap(flatten).filter(isProduct);
-      for (const node of products) {
-        const offer = readOffer(node.offers);
-        if (!offer) continue; // no price → nothing to sell
-        const sku = typeof node.sku === "string" ? node.sku : null;
-        const name = typeof node.name === "string" ? node.name : "";
-        const category = typeof node.category === "string" ? node.category : null;
-        yield {
-          nativeId: sku ?? new URL(pageUrl).pathname,
-          title: name,
-          description: typeof node.description === "string" ? node.description : "",
-          priceDecimal: offer.priceDecimal,
-          currency: offer.currency,
-          category,
-          tags: [],
-          imageUrl: firstImageUrl(node.image),
-          available: null,
-          availabilityText: offer.availabilityText,
-          url: pageUrl,
-        };
-      }
+      yield* productsFromJsonLd(html, pageUrl);
     }
   }
 

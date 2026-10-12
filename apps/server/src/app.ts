@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { createAcpRoutes } from "./acp/routes.js";
+import type { DiscoveryDeps } from "./agents/discover.js";
 import type { LlmClient } from "./agents/llm.js";
 import { createRunRoutes } from "./agents/routes.js";
 import { type TokenSource, tokenSourceFromEnv } from "./agents/tokens.js";
@@ -13,6 +14,8 @@ export interface AppDeps {
   llm?: LlmClient | null;
   /** Buyer-side payment token minting; defaults from the environment. */
   tokens?: TokenSource;
+  /** Enables open-web discovery for runs that ask for it. */
+  discovery?: DiscoveryDeps;
   // Defaults to the fake handler so local runs and tests work without secrets.
   payments?: PaymentHandler;
 }
@@ -25,6 +28,7 @@ export function createApp({
   payments = new FakePaymentHandler(),
   llm = null,
   tokens = tokenSourceFromEnv(),
+  discovery,
 }: AppDeps): Hono {
   const app = new Hono();
 
@@ -44,7 +48,7 @@ export function createApp({
   app.route("/", createAcpRoutes(db, payments));
 
   // Agent runs: create, read, and tail the event stream.
-  app.route("/", createRunRoutes(db, llm, payments, tokens));
+  app.route("/", createRunRoutes(db, llm, payments, tokens, discovery));
 
   return app;
 }

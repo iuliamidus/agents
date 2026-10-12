@@ -7,17 +7,22 @@
 
 import { flushTracing, shutdownTracing } from "../observability/instrumentation.js";
 
+import Anthropic from "@anthropic-ai/sdk";
 import { REGIONS, type Region } from "@openhouse/schema";
 import { createDb } from "../db.js";
+import { createFetcher } from "../ingest/fetcher.js";
 import { FakePaymentHandler } from "../payments/handler.js";
 import { llmFromEnv } from "./llm.js";
 import { startRun } from "./run.js";
 
 async function main(): Promise<void> {
-  const brief = process.argv[2];
-  const region = (process.argv[3] ?? "uk") as Region;
+  const args = process.argv.slice(2);
+  const discover = args.includes("--discover");
+  const positional = args.filter((a) => !a.startsWith("--"));
+  const brief = positional[0];
+  const region = (positional[1] ?? "uk") as Region;
   if (!brief) {
-    console.error('usage: run:brief "<brief>" [uk|us]');
+    console.error('usage: run:brief "<brief>" [uk|us] [--discover]');
     process.exit(1);
   }
   if (!(region in REGIONS)) {
@@ -34,11 +39,21 @@ async function main(): Promise<void> {
   }
 
   console.log(`brief:  ${brief}`);
-  console.log(`region: ${region} (${REGIONS[region].currency})\n`);
+  console.log(
+    `region: ${region} (${REGIONS[region].currency})${discover ? " · open-web discovery on" : ""}\n`,
+  );
 
   const result = await startRun({
     db: createDb(),
     llm,
+    ...(discover
+      ? {
+          discovery: {
+            anthropic: new Anthropic(),
+            fetcher: createFetcher({ cacheDir: "data/cache" }),
+          },
+        }
+      : {}),
     payments: new FakePaymentHandler(),
     brief,
     region,

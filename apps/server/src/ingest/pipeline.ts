@@ -39,7 +39,7 @@ function adapterFor(source: SourceConfig, fetcher: Fetcher): CatalogSource {
 // Upsert a Product into the catalog: flatten the nested value objects into columns
 // (same shape as the seed) and update in place on id conflict, so re-ingesting a
 // source refreshes rows rather than duplicating them.
-function upsert(db: Db, product: Product): "added" | "updated" {
+export function upsertProduct(db: Db, product: Product): "added" | "updated" {
   const row = {
     id: product.id,
     title: product.title,
@@ -109,7 +109,7 @@ export async function ingestSource(
         summary.skipped++;
         continue;
       }
-      const result = upsert(db, parsed.data);
+      const result = upsertProduct(db, parsed.data);
       summary[result]++;
     }
   } catch (err) {
