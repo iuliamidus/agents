@@ -1,3 +1,7 @@
+// Node version gate. Must precede every other import: better-sqlite3 fails at
+// import time on the wrong Node ABI, with a message that does not name the fix.
+import "../preflight.js";
+
 // Run one brief end to end from the command line.
 //
 //   pnpm --filter @openhouse/server run:brief "a warm wool jumper under £50" uk
@@ -8,7 +12,7 @@
 import { flushTracing, shutdownTracing } from "../observability/instrumentation.js";
 
 import Anthropic from "@anthropic-ai/sdk";
-import { REGIONS, type Region } from "@openhouse/schema";
+import { type Event, REGIONS, type Region } from "@openhouse/schema";
 import { createDb } from "../db.js";
 import { createFetcher } from "../ingest/fetcher.js";
 import { FakePaymentHandler } from "../payments/handler.js";
@@ -66,23 +70,29 @@ async function main(): Promise<void> {
   console.log(`\nrun ${result.runId} → ${result.status}`);
 }
 
-function summarize(e: { type: string; payload: Record<string, unknown> }): string {
-  const p = e.payload as Record<string, any>;
+// Narrows on the typed Event union rather than indexing an `any` payload, so a
+// new event type added to the schema shows up here as a missing case instead of
+// an `undefined` in the terminal. Same discipline as the web renderer.
+function summarize(e: Event): string {
   switch (e.type) {
-    case "brief.parsed":
-      return `item="${p.intent.item}" budget=${p.intent.budget?.amount_minor ?? "none"}`;
+    case "brief.parsed": {
+      const i = e.payload.intent;
+      return `item="${i.item}" budget=${i.budget?.amount_minor ?? "none"}`;
+    }
     case "scout.source_queried":
-      return `${p.source_id}: ${p.result_count} hit(s) for "${p.query}"`;
+      return `${e.payload.source_id}: ${e.payload.result_count} hit(s) for "${e.payload.query ?? ""}"`;
     case "scout.candidate_added":
-      return `${p.candidate.title} — ${p.candidate.price.amount_minor}`;
+      return `${e.payload.candidate.title} — ${e.payload.candidate.price.amount_minor}`;
     case "analyst.decided":
-      return `${p.chosen.title} (${p.chosen.price.amount_minor}), ${p.alternatives_rejected.length} rejected`;
+      return `${e.payload.chosen.title} (${e.payload.chosen.price.amount_minor}), ${e.payload.alternatives_rejected.length} rejected`;
     case "treasurer.payment_authorized":
-      return `${p.payment_id} for ${p.amount.amount_minor}`;
+      return `${e.payload.payment_id} for ${e.payload.amount.amount_minor}`;
     case "run.blocked":
-      return String(p.reason);
+      return e.payload.reason;
     case "run.completed":
-      return `${p.product_id} for ${p.amount.amount_minor}`;
+      return `${e.payload.product_id} for ${e.payload.amount.amount_minor}`;
+    // The remaining lifecycle events carry nothing worth a one-line summary in
+    // a terminal; the type column already says what happened.
     default:
       return "";
   }

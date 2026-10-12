@@ -1,3 +1,7 @@
+// Node version gate. Must precede every other import: better-sqlite3 fails at
+// import time on the wrong Node ABI, with a message that does not name the fix.
+import "../preflight.js";
+
 // Tracing setup must come first: OpenTelemetry has to install its global
 // provider before any traced code is imported, or spans are silently dropped.
 import { flushTracing, shutdownTracing, tracingEnabled } from "../observability/instrumentation.js";

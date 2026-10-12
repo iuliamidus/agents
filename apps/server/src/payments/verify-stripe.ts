@@ -1,3 +1,7 @@
+// Node version gate. Must precede every other import: better-sqlite3 fails at
+// import time on the wrong Node ABI, with a message that does not name the fix.
+import "../preflight.js";
+
 // Manual end-to-end check of the real Stripe rail. Not part of `pnpm test` —
 // it needs a Stripe test key and hits the network. Run it once after wiring a
 // key, and again whenever the SPT preview API moves under us.
