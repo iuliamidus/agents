@@ -83,6 +83,16 @@ const AnalystShortlisted = defineEvent("analyst.shortlisted", "analyst", {
   ),
 });
 
+// One candidate the Analyst turned down, and why. Shared by both outcomes of
+// the Analyst step: a decision rejects the alternatives, a decline rejects all.
+const RejectedCandidate = z.object({
+  product_id: z.string(),
+  title: z.string(),
+  price: Money,
+  score: z.number().nullable(),
+  reason: z.string(),
+});
+
 // analyst.decided is load-bearing: the rationale text renders verbatim in the
 // demo, and alternatives_rejected is what makes the decision auditable. The
 // field is always present (may be empty only when there was a single candidate).
@@ -97,15 +107,18 @@ const AnalystDecided = defineEvent("analyst.decided", "analyst", {
   }),
   rationale: z.string(),
   criteria: z.array(Criterion),
-  alternatives_rejected: z.array(
-    z.object({
-      product_id: z.string(),
-      title: z.string(),
-      price: Money,
-      score: z.number().nullable(),
-      reason: z.string(),
-    }),
-  ),
+  alternatives_rejected: z.array(RejectedCandidate),
+});
+
+// The other outcome of the Analyst step: none of the candidates is worth
+// buying. A separate event rather than a nullable `chosen` on analyst.decided,
+// so every consumer of a decision can rely on there being a product in it.
+// `candidates_rejected` covers every candidate — a decline with an unexplained
+// candidate is as unauditable as a decision with an unexplained alternative.
+const AnalystDeclined = defineEvent("analyst.declined", "analyst", {
+  reason: z.string(),
+  criteria: z.array(Criterion),
+  candidates_rejected: z.array(RejectedCandidate),
 });
 
 // ── Guardian: the gateway verdict (the OSS differentiator) ───────────────────
@@ -179,7 +192,15 @@ const RunCompleted = defineEvent("run.completed", "system", {
 
 const RunBlocked = defineEvent("run.blocked", "system", {
   reason: z.string(),
-  blocked_by: z.enum(["guardian", "approval_denied", "approval_timeout", "error"]),
+  // no_suitable_candidate: the run worked but there was nothing worth buying —
+  // either Scout found no candidates or the Analyst declined all of them.
+  blocked_by: z.enum([
+    "guardian",
+    "approval_denied",
+    "approval_timeout",
+    "no_suitable_candidate",
+    "error",
+  ]),
   rule: GuardianRule.nullable(),
 });
 
@@ -193,6 +214,7 @@ export const eventSchemas = {
   "scout.candidate_added": ScoutCandidateAdded,
   "analyst.shortlisted": AnalystShortlisted,
   "analyst.decided": AnalystDecided,
+  "analyst.declined": AnalystDeclined,
   "guardian.evaluated": GuardianEvaluated,
   "approval.requested": ApprovalRequested,
   "approval.granted": ApprovalGranted,
@@ -212,6 +234,7 @@ export const Event = z.discriminatedUnion("type", [
   ScoutCandidateAdded,
   AnalystShortlisted,
   AnalystDecided,
+  AnalystDeclined,
   GuardianEvaluated,
   ApprovalRequested,
   ApprovalGranted,

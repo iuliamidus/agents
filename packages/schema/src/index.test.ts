@@ -100,6 +100,24 @@ const samples: Record<string, unknown> = {
       ],
     },
   },
+  "analyst.declined": {
+    ...base,
+    actor: "analyst",
+    type: "analyst.declined",
+    payload: {
+      reason: "None of the candidates is a kettle.",
+      criteria: [{ name: "is the requested item", weight: 1 }],
+      candidates_rejected: [
+        {
+          product_id: "p3",
+          title: "Coffee bundle",
+          price: money,
+          score: 0,
+          reason: "coffee, not a kettle",
+        },
+      ],
+    },
+  },
   "guardian.evaluated": {
     ...base,
     actor: "guardian",
