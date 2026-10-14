@@ -45,6 +45,8 @@ function summarize(event: Event): string {
       return `${event.payload.shortlisted.length} shortlisted against ${event.payload.criteria.length} criteria`;
     case "analyst.decided":
       return `${event.payload.chosen.title} — ${money(event.payload.chosen.price)}`;
+    case "analyst.declined":
+      return `bought nothing — all ${event.payload.candidates_rejected.length} candidates rejected`;
     case "guardian.evaluated":
       return `${event.payload.verdict} · ${event.payload.rules.length} rules checked`;
     case "approval.requested":
@@ -64,11 +66,28 @@ function summarize(event: Event): string {
   }
 }
 
-// analyst.decided is a product surface, not a log line: the rationale and the
-// rejected alternatives are the whole reason this system is auditable, so they
-// render in full rather than being truncated into the row above.
-function DecisionCard({ event }: { event: Extract<Event, { type: "analyst.decided" }> }) {
-  const p = event.payload;
+// The Analyst's output is a product surface, not a log line: the reasoning and
+// the rejections are the whole reason this system is auditable, so they render
+// in full rather than being truncated into the row above. Shared by both
+// outcomes — a decision (one chosen, alternatives rejected) and a decline (all
+// rejected).
+function DecisionCard({
+  event,
+}: { event: Extract<Event, { type: "analyst.decided" | "analyst.declined" }> }) {
+  const p =
+    event.type === "analyst.decided"
+      ? {
+          rationale: event.payload.rationale,
+          criteria: event.payload.criteria,
+          rejected: event.payload.alternatives_rejected,
+          label: "alternatives rejected",
+        }
+      : {
+          rationale: event.payload.reason,
+          criteria: event.payload.criteria,
+          rejected: event.payload.candidates_rejected,
+          label: "candidates rejected",
+        };
   return (
     <div className="mt-2 space-y-3 rounded-md border border-violet-200 bg-violet-50/50 p-4 text-sm dark:border-violet-900 dark:bg-violet-950/30">
       <p className="whitespace-pre-wrap leading-relaxed">{p.rationale}</p>
@@ -86,13 +105,13 @@ function DecisionCard({ event }: { event: Extract<Event, { type: "analyst.decide
         </div>
       )}
 
-      {p.alternatives_rejected.length > 0 && (
+      {p.rejected.length > 0 && (
         <details>
           <summary className="cursor-pointer text-xs font-medium text-zinc-600 dark:text-zinc-400">
-            {p.alternatives_rejected.length} alternatives rejected
+            {p.rejected.length} {p.label}
           </summary>
           <ul className="mt-2 space-y-1.5">
-            {p.alternatives_rejected.map((a) => (
+            {p.rejected.map((a) => (
               <li key={a.product_id} className="text-xs text-zinc-600 dark:text-zinc-400">
                 <span className="font-medium text-zinc-800 dark:text-zinc-200">{a.title}</span>{" "}
                 <span className="tabular-nums">({money(a.price)})</span> — {a.reason}
@@ -154,7 +173,9 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
                 {summarize(event)}
               </span>
             </div>
-            {event.type === "analyst.decided" && <DecisionCard event={event} />}
+            {(event.type === "analyst.decided" || event.type === "analyst.declined") && (
+              <DecisionCard event={event} />
+            )}
           </li>
         ))}
       </ol>

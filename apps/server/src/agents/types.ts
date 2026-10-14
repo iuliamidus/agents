@@ -42,6 +42,8 @@ export interface RunState {
   intent: Intent | null;
   candidates: Product[];
   chosen: Product | null;
+  /** Set when the Analyst declined every candidate: why nothing was bought. */
+  declineReason: string | null;
   checkoutSessionId: string | null;
   paymentId: string | null;
 }

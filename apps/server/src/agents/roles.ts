@@ -117,6 +117,40 @@ export async function runAnalyst(
   });
 
   const byId = new Map(candidates.map((c) => [c.id, c]));
+  // Rejections of things that were actually offered. Silently dropping one the
+  // model invented is right: the record should not contain products nobody saw.
+  const rejected = out.alternatives_rejected.flatMap((alt) => {
+    const p = byId.get(alt.product_id);
+    return p
+      ? [{ product_id: p.id, title: p.title, price: p.price, score: alt.score, reason: alt.reason }]
+      : [];
+  });
+  const rejectedScore = new Map(rejected.map((r) => [r.product_id, r.score ?? 0]));
+
+  // Declining is a decision, not a failure: the Analyst looked and found nothing
+  // worth buying. The run ends there, blocked with the Analyst's own reason.
+  if (out.chosen_product_id === null) {
+    await ctx.emit({
+      actor: "analyst",
+      type: "analyst.shortlisted",
+      payload: {
+        criteria: out.criteria,
+        shortlisted: candidates.map((c) => ({
+          product_id: c.id,
+          title: c.title,
+          score: rejectedScore.get(c.id) ?? 0,
+        })),
+      },
+    });
+    await ctx.emit({
+      actor: "analyst",
+      type: "analyst.declined",
+      payload: { reason: out.rationale, criteria: out.criteria, candidates_rejected: rejected },
+    });
+    ctx.state.declineReason = out.rationale;
+    return;
+  }
+
   const chosen = byId.get(out.chosen_product_id);
   // A model that invents an id has not made a decision we can act on. Fail loudly
   // rather than substituting a "reasonable" candidate of our own choosing — that
@@ -133,7 +167,7 @@ export async function runAnalyst(
       shortlisted: candidates.map((c) => ({
         product_id: c.id,
         title: c.title,
-        score: c.id === chosen.id ? out.score : 0,
+        score: c.id === chosen.id ? out.score : (rejectedScore.get(c.id) ?? 0),
       })),
     },
   });
@@ -152,22 +186,7 @@ export async function runAnalyst(
       },
       rationale: out.rationale,
       criteria: out.criteria,
-      alternatives_rejected: out.alternatives_rejected.flatMap((alt) => {
-        const p = byId.get(alt.product_id);
-        // Silently dropping a rejection the model invented is right: the record
-        // should contain rejections of things that were actually offered.
-        return p
-          ? [
-              {
-                product_id: p.id,
-                title: p.title,
-                price: p.price,
-                score: alt.score,
-                reason: alt.reason,
-              },
-            ]
-          : [];
-      }),
+      alternatives_rejected: rejected,
     },
   });
 

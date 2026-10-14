@@ -68,6 +68,7 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
     intent: null,
     candidates: [],
     chosen: null,
+    declineReason: null,
     checkoutSessionId: null,
     paymentId: null,
   };
@@ -108,7 +109,7 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
           type: "run.blocked",
           payload: {
             reason: `no candidates in the ${currency} catalogue matched the brief`,
-            blocked_by: "error",
+            blocked_by: "no_suitable_candidate",
             rule: null,
           },
         });
@@ -116,6 +117,22 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
       }
 
       await step("analyst", () => runAnalyst(ctx, llm, currency));
+
+      // The Analyst looked at everything and found nothing worth buying. The
+      // Treasurer never runs, so no checkout session is even opened.
+      if (state.declineReason !== null) {
+        await ctx.emit({
+          actor: "system",
+          type: "run.blocked",
+          payload: {
+            reason: `analyst declined every candidate: ${state.declineReason}`,
+            blocked_by: "no_suitable_candidate",
+            rule: null,
+          },
+        });
+        return finish(db, runId, root, "blocked");
+      }
+
       await step("treasurer", () =>
         runTreasurer(
           ctx,

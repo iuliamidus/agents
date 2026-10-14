@@ -157,6 +157,12 @@ either renderer.
 4. `scout.candidate_added` (scout) — one per discovered `ProductRef`, each carrying provenance.
 5. `analyst.shortlisted` (analyst) — scored candidates against weighted criteria.
 6. `analyst.decided` (analyst) — the choice, its rationale, and every `alternatives_rejected` with a reason.
+
+Decline branch: when no candidate is worth buying, step 6 is `analyst.declined`
+(analyst) instead — the reason, and every candidate in `candidates_rejected` —
+followed by `run.blocked` (system) with `blocked_by: "no_suitable_candidate"`.
+The Treasurer never runs and no checkout session is opened. Scout finding no
+candidates at all ends the same way, straight after step 4.
 7. `guardian.evaluated` (guardian) — the gateway verdict; see the sequence below.
 8. `treasurer.checkout_created` (treasurer) — ACP checkout session opened for the approved action.
 9. `treasurer.payment_authorized` (treasurer) — payment authorized on the chosen rail (`acp` or `card`).

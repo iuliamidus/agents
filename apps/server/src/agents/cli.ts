@@ -85,6 +85,8 @@ function summarize(e: Event): string {
       return `${e.payload.candidate.title} — ${e.payload.candidate.price.amount_minor}`;
     case "analyst.decided":
       return `${e.payload.chosen.title} (${e.payload.chosen.price.amount_minor}), ${e.payload.alternatives_rejected.length} rejected`;
+    case "analyst.declined":
+      return `bought nothing, ${e.payload.candidates_rejected.length} rejected: ${e.payload.reason}`;
     case "treasurer.payment_authorized":
       return `${e.payload.payment_id} for ${e.payload.amount.amount_minor}`;
     case "run.blocked":

@@ -1,6 +1,7 @@
 // Push the committed prompts into Langfuse.
 //
-//   pnpm --filter @openhouse/server prompts:push
+//   pnpm --filter @openhouse/server prompts:push            # all prompts
+//   pnpm --filter @openhouse/server prompts:push analyst    # just one
 //
 // The repo is the baseline; Langfuse is where prompts are then edited, versioned
 // and labelled without a deploy. Pushing creates a *new version* rather than
@@ -46,8 +47,19 @@ async function main(): Promise<void> {
 
   assertVariablesDeclared();
 
+  // Optional keys (`prompts:push analyst`) push only those prompts, so an edit
+  // to one does not mint identical new versions of the others.
+  const all = Object.keys(PROMPTS) as PromptKey[];
+  const wanted = process.argv.slice(2);
+  const unknown = wanted.filter((k) => !all.includes(k as PromptKey));
+  if (unknown.length > 0) {
+    console.error(`unknown prompt key(s): ${unknown.join(", ")} — expected: ${all.join(", ")}`);
+    process.exit(1);
+  }
+  const keys = wanted.length > 0 ? (wanted as PromptKey[]) : all;
+
   const langfuse = new LangfuseClient();
-  for (const key of Object.keys(PROMPTS) as PromptKey[]) {
+  for (const key of keys) {
     const def = PROMPTS[key];
     const created = await langfuse.prompt.create({
       name: def.name,

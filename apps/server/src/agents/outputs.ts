@@ -37,15 +37,22 @@ export type IntentOutput = z.infer<typeof IntentOutput>;
 
 // ── Analyst decision ────────────────────────────────────────────────────────
 //
-// The shape behind analyst.decided. `alternatives_rejected` is required and the
+// The shape behind analyst.decided — or analyst.declined, when
+// `chosen_product_id` is null. `alternatives_rejected` is required and the
 // prompt explains why: it is what makes the purchase auditable rather than
-// merely recorded.
+// merely recorded. Without the null, the Analyst could only ever pick the least
+// bad candidate, which is how a dutch-oven brief once bought coffee.
 export const AnalystOutput = z.object({
-  chosen_product_id: z.string().describe("id of the chosen candidate, exactly as given"),
-  score: z.number().describe("0-100 confidence that this is the right buy"),
+  chosen_product_id: z
+    .string()
+    .nullable()
+    .describe("id of the chosen candidate, exactly as given, or null to buy nothing"),
+  score: z.number().describe("0-100 confidence in this decision"),
   rationale: z
     .string()
-    .describe("Why this item, in plain language, referring to the specific need it meets"),
+    .describe(
+      "Why this item, referring to the specific need it meets — or, when declining, what every candidate lacks",
+    ),
   criteria: z
     .array(z.object({ name: z.string(), weight: z.number() }))
     .describe("What was weighed, and how heavily"),

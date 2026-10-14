@@ -15,7 +15,8 @@ class ScriptedLlm implements LlmClient {
 
   constructor(
     private readonly opts: {
-      chosenId: string;
+      /** null scripts an Analyst that declines every candidate. */
+      chosenId: string | null;
       rejected?: Array<{ product_id: string; reason: string }>;
       /** Simulate the Treasurer never calling a tool. */
       refuseToBuy?: boolean;
@@ -35,7 +36,10 @@ class ScriptedLlm implements LlmClient {
     return {
       chosen_product_id: this.opts.chosenId,
       score: 88,
-      rationale: "Warmest option within budget, and the only one in merino.",
+      rationale:
+        this.opts.chosenId === null
+          ? "Neither candidate is a jumper warm enough for the brief."
+          : "Warmest option within budget, and the only one in merino.",
       criteria: [{ name: "warmth", weight: 0.6 }],
       alternatives_rejected: (this.opts.rejected ?? []).map((r) => ({ ...r, score: 40 })),
     } as T;
@@ -148,6 +152,15 @@ function typesOf(db: Db, runId: string): string[] {
     .filter((e) => e.runId === runId)
     .sort((a, b) => a.seq - b.seq)
     .map((e) => e.type);
+}
+
+function blockedPayload(db: Db, runId: string): { reason: string; blocked_by: string } {
+  const row = db
+    .select()
+    .from(events)
+    .all()
+    .find((e) => e.runId === runId && e.type === "run.blocked");
+  return JSON.parse(row?.payloadJson ?? "{}");
 }
 
 let db: Db;
@@ -281,6 +294,52 @@ describe("startRun — failure paths", () => {
 
     expect(result.status).toBe("blocked");
     expect(typesOf(empty, result.runId)).toEqual(["run.created", "brief.parsed", "run.blocked"]);
+    expect(blockedPayload(empty, result.runId).blocked_by).toBe("no_suitable_candidate");
+  });
+
+  // The coffee-for-a-dutch-oven bug: an Analyst that could only ever choose
+  // bought the least bad of a list of wrong things. Declining must stop the run
+  // before the Treasurer — no checkout session, no payment.
+  it("buys nothing when the analyst declines every candidate", async () => {
+    const llm = new ScriptedLlm({
+      chosenId: null,
+      rejected: [
+        { product_id: "uk:jumper", reason: "Merino, but a summer weight." },
+        { product_id: "uk:jumper2", reason: "Thin lambswool." },
+        { product_id: "uk:invented", reason: "Never offered — must be dropped." },
+      ],
+    });
+    const result = await startRun({
+      db,
+      llm,
+      payments: new FakePaymentHandler(),
+      brief: "a warm wool jumper",
+      region: "uk",
+    });
+
+    expect(result.status).toBe("blocked");
+    expect(llm.calls).toEqual(["intent", "analyst"]);
+    expect(typesOf(db, result.runId).slice(-3)).toEqual([
+      "analyst.shortlisted",
+      "analyst.declined",
+      "run.blocked",
+    ]);
+
+    const declined = db
+      .select()
+      .from(events)
+      .all()
+      .find((e) => e.runId === result.runId && e.type === "analyst.declined");
+    const payload = JSON.parse(declined?.payloadJson ?? "{}");
+    expect(payload.reason).toContain("Neither candidate");
+    expect(payload.candidates_rejected.map((r: { product_id: string }) => r.product_id)).toEqual([
+      "uk:jumper",
+      "uk:jumper2",
+    ]);
+
+    const blocked = blockedPayload(db, result.runId);
+    expect(blocked.blocked_by).toBe("no_suitable_candidate");
+    expect(blocked.reason).toContain("Neither candidate");
   });
 
   // A model that names a product nobody offered has not made an actionable
