@@ -6,8 +6,12 @@ reasoning behind them. It tracks the code as built; planned modules are marked.
 `docs/decisions.md` is the authoritative, append-only decision log — this doc
 summarizes and explains, it does not override it.
 
-Status: end of **W2 session 1** (event schema, product model, ACP merchant
-endpoints in test mode).
+Status: end of **W3** (event schema, product model, ACP merchant endpoints
+with live Stripe SPT payment, multi-source catalog ingestion with opt-in
+open-web discovery, hand-rolled Intent → Scout → Analyst → Treasurer agent
+pipeline with Analyst-decline path, Langfuse tracing with prompt management,
+live SSE event log in the web app). Guardian and the two renderers remain
+planned.
 
 ---
 
@@ -184,14 +188,16 @@ interface PaymentHandler {
 }
 ```
 
-- **Today:** `FakePaymentHandler` accepts any well-formed `spt_…` token and mints
-  a fake `pi_…` id, so a curl completes a checkout with no secrets and the
+- **In tests:** `FakePaymentHandler` accepts any well-formed `spt_…` token and
+  mints a fake `pi_…` id, so a curl completes a checkout with no secrets and the
   decline path is exercisable in tests.
-- **Next:** `StripePaymentHandler` creates + confirms a Stripe PaymentIntent from
-  the SPT — same interface, **zero endpoint changes**. Requires `STRIPE_SECRET_KEY`
-  (test mode) and the `stripe` dependency.
+- **In the server:** `StripePaymentHandler` creates + confirms a Stripe
+  PaymentIntent from the SPT — same interface, **zero endpoint changes**.
+  Requires `STRIPE_SECRET_KEY` (test mode only, enforced). Verified live
+  end-to-end from brief to `pi_…` on Stripe's test rail.
 
-`createApp` defaults to the fake handler, so the swap is a one-line injection.
+`createApp` picks the handler per environment, so swapping is a one-line injection
+and the service and route code never notice.
 
 ### 4.4 Data model
 
@@ -268,15 +274,124 @@ Recorded in full in `docs/decisions.md` (W2). Summary: status subset only; no
 update endpoint; totals limited to subtotal + total (no tax/fulfillment/
 discount); no fulfillment options, 3DS, discounts, or capabilities negotiation;
 auth not enforced and `Idempotency-Key` accepted-not-enforced in test mode;
-single currency per session; payment behind the fake handler. This list is the
-skeleton of teardown #1 ("I implemented Stripe's ACP over eight weekends").
+single currency per session; payment via `PaymentHandler` seam (Stripe SPT →
+PaymentIntent in the server, fake handler in tests). This list is the skeleton
+of teardown #1 ("I implemented Stripe's ACP over eight weekends").
 
 ---
 
-## 8. Planned technical design (design intent)
+## 8. Agent pipeline (as built, W3)
 
-Brief design notes for modules not yet built; each gets fleshed out in its
-weekend.
+The runtime that turns a brief into a completed purchase. Hand-rolled, no
+framework. The full rationale for each choice is in `docs/decisions.md` under
+*W3 — Agent pipeline*; this section is the shape.
+
+### 8.1 Shape
+
+Four roles, two of them model-driven, run sequentially over a shared `RunState`:
+
+```
+brief → intent (Opus) → scout (deterministic) → analyst (Opus) → treasurer (Haiku, tool use) → run.completed
+                                                      │
+                                                      └── no fit? → analyst.declined → run.blocked
+```
+
+- **Intent** is judgment: free text → structured `Intent` (item, constraints,
+  budget, preferences). Model: Opus. Output re-validated against a Zod schema
+  before anything else runs.
+- **Scout** is lookup: by the time it runs the brief is structured, so retrieval
+  over a known catalogue is deterministic. No model, no variance, free.
+- **Analyst** is the whole point: scored candidates, a decision carrying every
+  rejected alternative with its reason. Model: Opus. Its `rationale` is a
+  product surface and part of the audit record.
+- **Treasurer** is model-driven with tool use, deliberately: W7's injection clip
+  needs an agent that *attempts* a bad tool call so the Guardian can be seen
+  refusing it, and this is the one place the repo demonstrates real LLM tool
+  use. Model: Haiku.
+
+### 8.2 Contracts, not just types
+
+Model outputs live in their own schemas (`agents/outputs.ts`, on `zod/v4` for
+SDK `zodOutputFormat` compatibility), separate from the domain types in
+`packages/schema`. Every model output is re-validated crossing that boundary,
+so a plausible-but-wrong answer cannot corrupt the event log. Tool JSON Schemas
+are derived from the same Zod with `strict: true` so what the model sees and
+what we enforce cannot drift.
+
+### 8.3 Analyst decline
+
+`analyst.declined` is its own event, not a nullable `chosen` on
+`analyst.decided` — so every consumer (Treasurer, future renderers) can keep
+relying on a product being there. It carries `candidates_rejected` for every
+candidate; an unexplained candidate makes a decline as unauditable as a
+decision. The run then emits `run.blocked` with
+`blocked_by: "no_suitable_candidate"` (also used when Scout returns nothing).
+
+### 8.4 Tokens
+
+The buyer-side **Shared Payment Token** is minted per run and scoped to the
+exact amount the Analyst decided on (`agents/tokens.ts`, intentionally separate
+from `payments/` which is the merchant half). Stripe enforces `max_amount` on
+the SPT itself, so a Treasurer that inflates the quantity is refused by the
+rail using a ceiling the merchant cannot raise and the agent never sees. This
+is the defence-in-depth claim demonstrated *before* the Guardian exists.
+
+### 8.5 Observability
+
+Every agent step is a Langfuse generation; `analyst.decided`'s trace carries
+the prompt name, version and `isFallback` flag — "which instructions were in
+force when it decided this?" is part of the audit evidence. Prompts live in
+Langfuse for editing, and in `src/prompts/definitions.ts` as the fallback
+passed into every `prompt.get()`, so no Langfuse key, no network, or an
+unknown prompt name all resolve to the committed version and the run proceeds.
+Losing Langfuse costs debugging convenience, never function.
+
+### 8.6 Run lifecycle on the wire
+
+`POST /runs` returns 202 with the id immediately; the client tails SSE rather
+than holding a request open for a ~65-second run. `/runs/:id/events` replays
+persisted events before subscribing, so a client that connects late still sees
+the whole run — a trail you can only watch live is not a trail.
+
+### 8.7 Verified live
+
+Brief → intent → 12 candidates from 1,225 GBP products → a decision with 11
+reasoned rejections → checkout → a real Stripe test-mode SPT and PaymentIntent
+→ `run.completed`. $0.0801 and ~65s per run, 83% of which is the Analyst.
+
+---
+
+## 9. Catalog ingestion (as built, W2 s2 + W3 add-on)
+
+`CatalogSource` interface: `discover() → AsyncIterable<RawProduct>` +
+`normalize() → Product`, declared in a typed `sources.yaml`, respecting
+robots.txt and machine-published data only (rule 6). Four adapter types:
+
+- **`jsonld`** — fetches a page URL, parses `script[type="application/ld+json"]`,
+  handles `@graph` and nested `Offer`. Fixture-tested.
+- **`shopify`** — paginated public `/products.json` endpoint. Recorded-JSON tested.
+- **`static-file`** — generated JSON export, for stores whose robots.txt blocks us.
+- **`websearch`** — populated at run time by the discovery adapter (§9.1).
+
+### 9.1 Open-web discovery (opt-in per run)
+
+A `discover: true` flag on `POST /runs` (CLI: `--discover`) runs *before* Scout
+and writes discovered products into the catalogue; Scout then searches the
+catalogue as it always did. Two-step, with a deliberate split: Claude's
+server-side `web_search` tool returns candidate product URLs, then every page
+is fetched through our own `Fetcher` and parsed with the same JSON-LD
+extractor the declared sources use. The model is never asked for a price —
+a model that invents "£42.99" is indistinguishable from one that read it, right
+up until checkout disagrees, and this system spends money. Only
+`application/ld+json` is ever read, never rendered HTML, and robots.txt is
+still enforced. A product whose JSON-LD states no currency, or a different
+currency, is dropped; its "merchant" is the page's host, not a guess at the
+trading name. Discovery failing is a degraded run, not a failed one — the
+declared catalogue is still there.
+
+---
+
+## 10. Planned (not yet built)
 
 - **Guardian (`packages/guardian`, W4).** A standalone, TDD-first package
   wrapping payment-touching tool calls as middleware: `guardian.evaluate(action)`
@@ -284,28 +399,23 @@ weekend.
   folds them into one decision, persists an append-only audit record via an
   injected store, and emits `guardian.evaluated`. Policy is a typed config
   object; each rule carries a version.
-- **Agent pipeline (`apps/server/src/agents`, W3).** Hand-rolled sequential
-  loop with shared `RunState`; each role is `(state, tools) => events`. Scout
-  uses catalog sources as tools; Analyst emits `analyst.decided`; Treasurer
-  calls the ACP endpoints above — every payment-touching call routed through the
-  Guardian. Anthropic SDK with tool use.
-- **Ingestion (`apps/server/src/ingest`, W2 s2).** `CatalogSource` interface
-  (`discover() → AsyncIterable<RawProduct>`) + `normalize() → Product`. Two
-  adapters: schema.org JSON-LD and Shopify `products.json`, declared in a typed
-  `sources.yaml`. Machine-published data only; respect robots.txt.
 - **Renderers (`apps/web`, W5–W6).** Console (timeline, verdict table, audit
   export) and House (PixiJS scene director) both subscribe to the same SSE
-  stream — the two-renderer rule.
+  stream — the two-renderer rule. Today the web app has a plain live event log;
+  the console and house renderers replace it with richer views over the
+  identical stream.
+- **Concierge approvals + card rail (W7).** `approval.requested` pauses the run
+  for human approve/deny; Stripe Issuing single-use virtual card as the
+  alternative rail. Same Guardian path.
 
 ---
 
-## 9. Open questions / decisions pending
+## 11. Open questions / decisions pending
 
-- **Stripe now vs. after ingestion** — whether to wire `StripePaymentHandler`
-  before or after W2 session 2.
 - **Idempotency** — when to enforce `Idempotency-Key` on create/complete (needed
-  before any real-money mode).
+  before any real-money mode; accepted-not-enforced in test mode today).
 - **Audit store shape** — the append-only audit record table (W4) and whether
   the event log and audit records share a table or are separate.
-- **`treasurer.checkout_created` / `payment_authorized` mapping** — how the agent
-  pipeline's events line up with the ACP session lifecycle (W3).
+- **Intent reproducibility** — the same brief produces different search terms
+  across intent-parse runs; W7's before/after injection clip will need the
+  intent pinned and replayed rather than re-parsed.

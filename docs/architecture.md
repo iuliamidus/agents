@@ -13,12 +13,12 @@ design, and `docs/decisions.md` is the running decision log.
 | Language | TypeScript (ESM), Node 22 LTS | strict mode across the monorepo |
 | Monorepo | pnpm workspaces | `apps/*` + `packages/*`, shared `tsconfig.base.json` |
 | Server | Hono on `@hono/node-server` | ACP endpoints + SSE `/events` stream |
-| Web | Next.js (App Router) + Tailwind + shadcn/ui | console + house renderers (planned) |
+| Web | Next.js (App Router) + Tailwind + shadcn/ui | plain live event log today; console + house renderers planned |
 | Validation | Zod | one schema layer; source of runtime + static types |
-| Database | SQLite via better-sqlite3 + Drizzle ORM | catalog + sessions now; append-only audit log later |
-| Payments | Stripe test mode | behind a `PaymentHandler` seam (fake handler today) |
-| Agents | Anthropic TypeScript SDK (`claude-sonnet-4-6`) | hand-rolled loop, no agent framework (planned) |
-| Tracing | Langfuse (dev-side) | per-agent-step traces (planned) |
+| Database | SQLite via better-sqlite3 + Drizzle ORM | catalog + sessions + persisted events; append-only audit log in W4 |
+| Payments | Stripe test mode | SPT → PaymentIntent handler verified live; fake handler kept for tests |
+| Agents | Anthropic TypeScript SDK (Opus for Intent/Analyst, Haiku for Treasurer tool use) | hand-rolled sequential loop, no agent framework |
+| Tracing | Langfuse (dev-side) + prompt management with repo-committed fallbacks | per-agent-step traces live |
 | Lint/format | Biome | `pnpm lint`, `pnpm format` |
 | Tests | Vitest | `pnpm test` (all packages) |
 | CI | GitHub Actions | typecheck + test + lint on push |
@@ -27,17 +27,23 @@ design, and `docs/decisions.md` is the running decision log.
 
 ```
 apps/
-  server/            Hono: ACP merchant endpoints, SSE stream, agent runtime (planned)
+  server/            Hono: ACP merchant endpoints, SSE stream, agent runtime
     src/
       acp/           checkout endpoints: types (wire), service (logic), routes (HTTP)
+      agents/        hand-rolled Intent → Scout → Analyst → Treasurer pipeline
+                     roles, outputs (model-facing Zod), tokens (SPT minting), run orchestrator
+      ingest/        CatalogSource adapters: json-ld, shopify, websearch, static-file
+      ingest/discover.ts   open-web product discovery via Claude web_search + JSON-LD
       db/            Drizzle schema, seed data, seed CLI
-      payments/      PaymentHandler seam (FakePaymentHandler; Stripe next)
+      payments/      PaymentHandler seam (FakePaymentHandler + StripePaymentHandler)
+      prompts/       Langfuse prompt management with committed fallbacks
+      observability/ Langfuse tracing, credential masking
       app.ts         createApp({ db, payments }) — DI factory
       db.ts          db connection, migrations, in-memory test db
-  web/               Next.js: console + house renderers (planned)
+  web/               Next.js: /runs list, /runs/[id] live event log (console + house planned)
 packages/
-  schema/            Zod: event model, product model, shared value objects
-  guardian/          the OSS policy + audit gateway (planned, TDD)
+  schema/            Zod: event model (14 types), product model, shared value objects
+  guardian/          the OSS policy + audit gateway (planned W4, TDD)
 docs/                brief, playbook, plan, architecture, design, decisions
 ```
 
@@ -61,7 +67,8 @@ flowchart TB
         end
         guardian["Guardian gateway<br/>7 checks + audit record<br/>(6 standard + stale-quote guard)<br/>(packages/guardian)"]
         merchant["ACP merchant endpoints<br/>checkout create / retrieve / complete / cancel"]
-        ingest["Catalog ingestion<br/>CatalogSource adapters → Product"]
+        ingest["Catalog ingestion<br/>CatalogSource adapters → Product<br/>(json-ld · shopify · static-file · websearch)"]
+        discover["Open-web discovery<br/>web_search → JSON-LD<br/>(opt-in per run)"]
         emitter["Event emitter<br/>→ SSE /events stream"]
     end
 
@@ -84,6 +91,8 @@ flowchart TB
     human -.->|approve / deny| concierge
 
     scout --> ingest
+    discover --> ingest
+    discover -->|Claude web_search| anthropic
     ingest --> sources
     ingest --> db
     treasurer --> merchant
@@ -112,22 +121,25 @@ flowchart TB
 ## Implementation status
 
 The diagram shows the whole system; this table is what actually exists today
-(end of W2 session 1). See `docs/plan.md` for the weekend schedule.
+(end of W3). See `docs/plan.md` for the weekend schedule.
 
 | Component | Status | Where |
 |---|---|---|
 | Event schema (14 lifecycle events) | ✅ built | `packages/schema` |
 | Product / catalog model | ✅ built | `packages/schema`, `apps/server/src/db` |
 | ACP merchant endpoints (create/get/complete/cancel) | ✅ built (documented subset, test mode) | `apps/server/src/acp` |
-| Payment seam (`PaymentHandler` + fake handler) | ✅ built | `apps/server/src/payments` |
-| SSE `/events` stream | 🟡 stub (heartbeat only) | `apps/server/src/app.ts` |
-| Catalog ingestion (JSON-LD + Shopify adapters) | ✅ built (multi-store, `sources.yaml`) | `apps/server/src/ingest` |
-| Real Stripe payment handler | ⬜ next | — |
-| Agent pipeline (Scout → Analyst → Treasurer) | ⬜ W3 | `apps/server/src/agents` |
-| Guardian gateway (7 checks + audit) | ⬜ W4 | `packages/guardian` |
-| Console renderer | ⬜ W5 | `apps/web` |
+| Payment seam (`PaymentHandler` + fake + Stripe) | ✅ built, Stripe verified live | `apps/server/src/payments` |
+| SSE `/events` stream | ✅ built (persisted + live replay) | `apps/server/src/app.ts` |
+| Catalog ingestion (JSON-LD + Shopify + static-file) | ✅ built (multi-store, `sources.yaml`) | `apps/server/src/ingest` |
+| Open-web discovery (`web_search` + JSON-LD) | ✅ built, opt-in per run | `apps/server/src/ingest/discover.ts` |
+| Agent pipeline (Intent → Scout → Analyst → Treasurer) | ✅ built, live end-to-end | `apps/server/src/agents` |
+| Analyst decline path (`analyst.declined`, `no_suitable_candidate`) | ✅ built, verified live | `packages/schema`, `apps/server/src/agents` |
+| Langfuse tracing + prompt management | ✅ built (committed fallbacks) | `apps/server/src/observability`, `src/prompts` |
+| Plain live event log (web) | ✅ built | `apps/web/app/runs` |
+| Guardian gateway (7 checks + audit) | ⬜ W4 (next) | `packages/guardian` |
+| Console renderer (verdicts, export) | ⬜ W5 | `apps/web` |
 | House renderer (PixiJS) | ⬜ W6 | `apps/web` |
-| Concierge approvals + card rail | ⬜ W7 | — |
+| Concierge approvals + Issuing card rail | ⬜ W7 | — |
 
 ## The two-renderer rule (brief §2)
 
