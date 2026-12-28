@@ -16,7 +16,7 @@ const EXAMPLE_PROFILE =
   "https://shopify.dev/ucp/agent-profiles/examples/2026-08-25/valid-with-capabilities.json";
 const TIMEOUT_MS = 10_000;
 const RESULTS = 10;
-const COUNTRY: Record<Region, string> = { uk: "GB", us: "US" };
+export const COUNTRY: Record<Region, string> = { uk: "GB", us: "US" };
 
 export interface CatalogQuery {
   query: string;

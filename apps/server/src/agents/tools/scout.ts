@@ -34,7 +34,6 @@ export interface ScoutSearch {
   /** Pages web search returned. The only ones Scout may open. */
   foundUrls: Set<string>;
   catalogSearches: number;
-  webSearches: number;
   pageReads: number;
   finished: boolean;
 }
@@ -48,13 +47,12 @@ export function newSearch(
     quotes: new Map(),
     foundUrls: new Set(),
     catalogSearches: 0,
-    webSearches: 0,
     pageReads: 0,
     finished: false,
   };
 }
 
-export const outOfTime = (s: ScoutSearch) => Date.now() - s.startedAt > SCOUT_LIMITS.searchMs;
+const outOfTime = (s: ScoutSearch) => Date.now() - s.startedAt > SCOUT_LIMITS.searchMs;
 
 const CatalogInput = z.object({
   query: z.string().describe("What to look for, in the words a shop would use"),

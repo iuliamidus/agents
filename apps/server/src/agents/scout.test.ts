@@ -184,20 +184,25 @@ describe("Scout", () => {
     expect(requests[1]?.messages.at(-1)?.role).toBe("assistant");
   });
 
-  it("stops offering web search once the run has used its share", async () => {
-    const used = Array.from({ length: SCOUT_LIMITS.webSearches }, (_, i) => [
-      webSearch(`w${i}`, "x"),
-      webResults(`w${i}`),
-    ]).flat();
+  // Found by the first live web-search run. The API ties Claude's thinking to the
+  // exact request that came before it, and a scripted model can't object.
+  it("only ever adds to the conversation: same tools, same earlier messages", async () => {
     const { run, requests } = await play([
-      { content: [...used, call("search_catalog", { query: "x" })] },
+      { content: [webSearch("w1", "x"), webResults("w1"), call("search_catalog", { query: "x" })] },
+      { stop: "end_turn", content: [{ type: "text", text: "Done." }] },
       { content: [call("nominate", { quote_ids: [] })] },
     ]);
     await run;
-    const offered = requests.map((r) =>
-      r.tools?.some((t) => "name" in t && t.name === "web_search"),
+    expect(requests).toHaveLength(3);
+    for (const [i, later] of requests.slice(1).entries()) {
+      const earlier = requests[i] as LlmRequest;
+      expect(later.tools).toEqual(earlier.tools);
+      expect(later.system).toEqual(earlier.system);
+      expect(later.messages.slice(0, earlier.messages.length)).toEqual(earlier.messages);
+    }
+    expect(requests[0]?.tools).toContainEqual(
+      expect.objectContaining({ name: "web_search", max_uses: SCOUT_LIMITS.webSearches }),
     );
-    expect(offered).toEqual([true, false]);
   });
 
   it("limits searches, and gives up on a Scout that never finishes", async () => {

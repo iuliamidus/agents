@@ -161,7 +161,9 @@ export function createPageGetter(fetchOne: typeof get = get): PageGetter {
     let url = new URL(start);
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       await check?.(url.href);
-      const reply = await fetchOne(url, signal);
+      const reply = await fetchOne(url, signal).catch((err: unknown) => {
+        throw signal.aborted ? new Error("the site took too long to answer") : err;
+      });
       if (reply.status < 300 || reply.status >= 400 || !reply.location) {
         return { url: url.href, reply };
       }

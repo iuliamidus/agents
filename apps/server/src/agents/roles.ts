@@ -18,10 +18,10 @@ import type { Event, Intent, Quote } from "@openhouse/schema";
 import { REGIONS, type Region, type RunMode } from "@openhouse/schema";
 import { z } from "zod/v4";
 import { getPrompt } from "../prompts/index.js";
-import type { LiveSources } from "../sources/index.js";
+import { COUNTRY, type LiveSources } from "../sources/index.js";
 import type { LlmClient, LlmRequest } from "./llm.js";
 import { AnalystOutput, IntentOutput } from "./outputs.js";
-import { SCOUT_LIMITS, type ScoutSearch, newSearch, outOfTime, scoutTools } from "./tools/scout.js";
+import { SCOUT_LIMITS, type ScoutSearch, newSearch, scoutTools } from "./tools/scout.js";
 import type { AgentContext, Tool } from "./types.js";
 
 // ── Intent ──────────────────────────────────────────────────────────────────
@@ -81,28 +81,28 @@ export async function runScout(
     { role: "user", content: JSON.stringify({ brief: ctx.state.brief, intent }) },
   ];
 
+  // Fixed for the whole run. Claude's thinking is tied to the exact tools it was
+  // given, and the API rejects the next turn if the list changes. The search limit
+  // still holds: `max_uses` counts across every request that only returns tool
+  // results. https://platform.claude.com/docs/en/build-with-claude/preserved-thinking
+  const apiTools: Anthropic.ToolUnion[] = [
+    ...tools.map(toApiTool),
+    {
+      type: "web_search_20250305",
+      name: "web_search",
+      max_uses: SCOUT_LIMITS.webSearches,
+      user_location: { type: "approximate", country: COUNTRY[region] },
+    },
+  ];
+
   for (let turn = 0; turn < SCOUT_LIMITS.turns; turn++) {
-    const searchesLeft = outOfTime(search) ? 0 : SCOUT_LIMITS.webSearches - search.webSearches;
     const message = await llm.complete({
       role: "scout",
       system: prompt.text,
       prompt,
       messages,
       signal,
-      tools: [
-        ...tools.map(toApiTool),
-        // `max_uses` counts within one request, so the run's total is ours to
-        // keep. A search still in flight needs its tool present to finish.
-        ...(searchesLeft > 0 || webQueries.size > 0
-          ? [
-              {
-                type: "web_search_20250305" as const,
-                name: "web_search" as const,
-                max_uses: Math.max(1, searchesLeft),
-              },
-            ]
-          : []),
-      ],
+      tools: apiTools,
     });
     messages.push({ role: "assistant", content: message.content });
     await recordWebSearches(ctx, search, webQueries, message.content);
@@ -137,7 +137,6 @@ async function recordWebSearches(
 ): Promise<void> {
   for (const block of content) {
     if (block.type === "server_tool_use" && block.name === "web_search") {
-      search.webSearches++;
       pending.set(block.id, String((block.input as { query?: unknown }).query ?? ""));
     }
     if (block.type !== "web_search_tool_result") continue;

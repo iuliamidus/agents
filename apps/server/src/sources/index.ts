@@ -4,6 +4,7 @@ import { createPageGetter } from "./public-web.js";
 import { type CatalogQuery, searchShopifyCatalog } from "./shopify-catalog.js";
 
 export type { Listing } from "./listing.js";
+export { COUNTRY } from "./shopify-catalog.js";
 export type { CatalogQuery } from "./shopify-catalog.js";
 
 // Where Scout can look. The same kind of seam as PaymentHandler and LlmClient:
