@@ -8,7 +8,8 @@ import { z } from "zod";
 // that it was never enforced.
 
 const Limit = z.number().int().nonnegative();
-const Term = z.string().trim().min(1);
+// Matching ignores punctuation, so a term without a letter or number would never match.
+const Term = z.string().regex(/[\p{L}\p{N}]/u, "needs a letter or a number");
 
 // What to do about something nobody has vouched for: a shop that isn't listed, or
 // a price the shop's own page wouldn't confirm.

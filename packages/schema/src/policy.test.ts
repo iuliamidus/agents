@@ -32,7 +32,8 @@ describe("Policy", () => {
     ["a misspelt nested field", { velocity: { max_checkouts: 5, window_minutes: 60, per: 1 } }],
     ["a negative limit", { session_budget: -1 }],
     ["a limit in pounds and pence", { per_transaction_cap: 150.5 }],
-    ["a blank blocked term, which would match everything", { blocked_terms: [" "] }],
+    ["a blank blocked term", { blocked_terms: [" "] }],
+    ["a blocked term that could never match", { blocked_terms: ["!!!"] }],
     ["a URL where a domain belongs", { allowed_merchant_domains: ["https://shop.example"] }],
     ["notifying above the point of asking", { notify_above: 10001 }],
   ])("rejects %s", (_, change) => {
