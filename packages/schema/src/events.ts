@@ -62,6 +62,9 @@ const ScoutSourceQueried = defineEvent("scout.source_queried", "scout", {
   source_type: QuoteSource,
   query: z.string().nullable(),
   result_count: z.number().int().nonnegative(),
+  // Why this source gave nothing, or null if it answered. Without it, "the store
+  // had no jumpers" and "the store was down" read the same in the trail.
+  error: z.string().nullable(),
 });
 
 const ScoutCandidateAdded = defineEvent("scout.candidate_added", "scout", {

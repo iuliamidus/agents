@@ -66,6 +66,7 @@ const samples: Record<string, unknown> = {
       source_type: "shopify_catalog",
       query: "kettle",
       result_count: 12,
+      error: null,
     },
   },
   "scout.candidate_added": {
@@ -323,6 +324,12 @@ describe("validateEvent", () => {
     expect(validateEvent(withPayload("guardian.requoted", failed)).ok).toBe(true);
     const noPrice = { fresh: { status: "fetched" } };
     expect(validateEvent(withPayload("guardian.requoted", noPrice)).ok).toBe(false);
+  });
+
+  it("tells a source that failed from one that found nothing", () => {
+    const failed = { result_count: 0, error: "timed out" };
+    expect(validateEvent(withPayload("scout.source_queried", failed)).ok).toBe(true);
+    expect(validateEvent(withPayload("scout.source_queried", { error: undefined })).ok).toBe(false);
   });
 
   it("rejects a run with no mode, or a quantity of zero", () => {

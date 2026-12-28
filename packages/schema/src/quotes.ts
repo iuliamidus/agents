@@ -9,14 +9,7 @@ export type RunMode = z.infer<typeof RunMode>;
 
 // Where a price was read. `web` is a page an agent found for itself, which
 // carries different trust from a catalogue API and must stay distinguishable.
-export const QuoteSource = z.enum([
-  "shopify_catalog",
-  "web",
-  // Transitional: a price read back from the ingested products table rather than
-  // live. Goes when that table does (W3b). Until then it is labelled as what it
-  // is, because calling a stored price live would be a lie in the audit trail.
-  "stored_catalogue",
-]);
+export const QuoteSource = z.enum(["shopify_catalog", "web"]);
 export type QuoteSource = z.infer<typeof QuoteSource>;
 
 // Links here are rendered for a human to click, and they come from third
