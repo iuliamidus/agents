@@ -190,6 +190,18 @@ const ApprovalDenied = defineEvent("approval.denied", "human", {
 
 // ── Treasurer: checkout execution ────────────────────────────────────────────
 
+// The chosen quote against the shop's own page, before anyone pays. A catalogue
+// can hand us a converted price without saying so, and the shop will charge its
+// own. `unknown` means we could not tell, which is not the same as a match.
+const TreasurerStoreChecked = defineEvent("treasurer.store_checked", "treasurer", {
+  quote_id: z.string(),
+  url: HttpsUrl.nullable(),
+  quoted: Money,
+  store_price: Money.nullable(),
+  result: z.enum(["match", "price_differs", "currency_differs", "unknown"]),
+  detail: z.string(),
+});
+
 const TreasurerCheckoutCreated = defineEvent("treasurer.checkout_created", "treasurer", {
   checkout_session_id: z.string(),
   quote_id: z.string(),
@@ -241,6 +253,8 @@ const RunBlocked = defineEvent("run.blocked", "system", {
     "approval_denied",
     "approval_timeout",
     "no_suitable_candidate",
+    // The shop's own price was not the quoted one, and nobody was there to ask.
+    "store_price_mismatch",
     "error",
   ]),
   rule: GuardianRule.nullable(),
@@ -262,6 +276,7 @@ export const eventSchemas = {
   "approval.requested": ApprovalRequested,
   "approval.granted": ApprovalGranted,
   "approval.denied": ApprovalDenied,
+  "treasurer.store_checked": TreasurerStoreChecked,
   "treasurer.checkout_created": TreasurerCheckoutCreated,
   "treasurer.payment_authorized": TreasurerPaymentAuthorized,
   "treasurer.checkout_handed_off": TreasurerCheckoutHandedOff,
@@ -284,6 +299,7 @@ export const Event = z.discriminatedUnion("type", [
   ApprovalRequested,
   ApprovalGranted,
   ApprovalDenied,
+  TreasurerStoreChecked,
   TreasurerCheckoutCreated,
   TreasurerPaymentAuthorized,
   TreasurerCheckoutHandedOff,

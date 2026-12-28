@@ -187,6 +187,19 @@ const samples: Record<string, unknown> = {
     type: "approval.denied",
     payload: { approval_id: "ap1", approver: "iulia", channel: "dashboard", reason: "not needed" },
   },
+  "treasurer.store_checked": {
+    ...base,
+    actor: "treasurer",
+    type: "treasurer.store_checked",
+    payload: {
+      quote_id: "q1",
+      url: "https://acme.example/p/1",
+      quoted: money,
+      store_price: { amount_minor: 5899, currency: "EUR" },
+      result: "currency_differs",
+      detail: "the shop charges in EUR",
+    },
+  },
   "treasurer.checkout_created": {
     ...base,
     actor: "treasurer",
