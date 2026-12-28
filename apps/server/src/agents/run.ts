@@ -2,7 +2,7 @@
 // this is the file someone opens to understand what the system does.
 
 import { startActiveObservation, startObservation } from "@langfuse/tracing";
-import { REGIONS, type Region } from "@openhouse/schema";
+import { REGIONS, type Region, type RunMode } from "@openhouse/schema";
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { runs } from "../db/schema.js";
@@ -11,8 +11,10 @@ import type { LiveSources } from "../sources/index.js";
 import { type EventListener, createEmitter } from "./emit.js";
 import type { LlmClient } from "./llm.js";
 import { parseIntent, runAnalyst, runScout, runTreasurer } from "./roles.js";
+import { checkStore } from "./store-check.js";
 import { FakeTokenSource, type TokenSource } from "./tokens.js";
 import { checkoutTools } from "./tools/checkout.js";
+import { handOffTools } from "./tools/handoff.js";
 import { type AgentContext, type RunState, type ToolMiddleware, applyMiddleware } from "./types.js";
 
 export interface RunOptions {
@@ -25,6 +27,8 @@ export interface RunOptions {
   tokens?: TokenSource;
   brief: string;
   region: Region;
+  /** `human` ends at the shop's own link. `sandbox` ends in a Stripe test payment. */
+  mode: RunMode;
   listener?: EventListener;
   /** Supplied by the caller so it can return the id before the run finishes. */
   runId?: string;
@@ -41,7 +45,7 @@ export interface RunResult {
 }
 
 export async function startRun(options: RunOptions): Promise<RunResult> {
-  const { db, llm, payments, brief, region, listener, middleware = [], sources } = options;
+  const { db, llm, payments, brief, region, mode, listener, middleware = [], sources } = options;
   const tokens = options.tokens ?? new FakeTokenSource();
   const runId = options.runId ?? `run_${crypto.randomUUID()}`;
   const currency = REGIONS[region].currency;
@@ -67,7 +71,8 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
     chosen: null,
     declineReason: null,
     checkout: null,
-    purchase: null,
+    storeCheck: null,
+    ending: null,
   };
   const ctx: AgentContext = { db, state, emit: emitter.emit };
 
@@ -80,8 +85,7 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
       await ctx.emit({
         actor: "system",
         type: "run.created",
-        // Sandbox is the only ending built so far; `human` is next.
-        payload: { brief_text: brief, region, currency, mode: "sandbox" },
+        payload: { brief_text: brief, region, currency, mode },
       });
 
       await step("parse-intent", () => parseIntent(ctx, llm, region));
@@ -125,24 +129,42 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
         return finish(db, runId, root, "blocked");
       }
 
+      await step("check-store", () => checkStore(ctx, sources));
+
+      // A human sees the difference beside the link and decides. A sandbox run
+      // has nobody to ask, so it stops rather than pay a price the shop
+      // doesn't charge.
+      const check = state.storeCheck;
+      if (
+        mode === "sandbox" &&
+        (check?.result === "price_differs" || check?.result === "currency_differs")
+      ) {
+        await ctx.emit({
+          actor: "system",
+          type: "run.blocked",
+          payload: { reason: check.detail, blocked_by: "store_price_mismatch", rule: null },
+        });
+        return finish(db, runId, root, "blocked");
+      }
+
+      // The mode decides which tools exist. A `human` run has none that can pay.
+      const tools = mode === "human" ? handOffTools() : checkoutTools(payments, tokens);
       await step("treasurer", () =>
-        runTreasurer(
-          ctx,
-          llm,
-          applyMiddleware(checkoutTools(payments, tokens), middleware),
-          currency,
-        ),
+        runTreasurer(ctx, llm, applyMiddleware(tools, middleware), currency, mode),
       );
 
-      // What was paid for, not what the Analyst chose. If those ever differ, the
-      // last line of the trail has to be the one that is true.
-      const purchase = state.purchase;
-      if (!purchase) {
+      // How it actually ended, not what the Analyst chose. If those ever differ,
+      // the last line of the trail has to be the one that is true.
+      const ending = state.ending;
+      if (!ending) {
         await ctx.emit({
           actor: "system",
           type: "run.blocked",
           payload: {
-            reason: "treasurer finished without authorizing a payment",
+            reason:
+              mode === "human"
+                ? "treasurer finished without handing over a link"
+                : "treasurer finished without authorizing a payment",
             blocked_by: "error",
             rule: null,
           },
@@ -154,13 +176,13 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
         actor: "system",
         type: "run.completed",
         payload: {
-          outcome: "purchased",
-          quote_id: purchase.quoteId,
-          quantity: purchase.quantity,
-          amount: purchase.amount,
+          outcome: ending.outcome,
+          quote_id: ending.quoteId,
+          quantity: ending.quantity,
+          amount: ending.amount,
         },
       });
-      root.update({ output: purchase });
+      root.update({ output: ending });
       return finish(db, runId, root, "completed");
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);

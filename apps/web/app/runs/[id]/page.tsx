@@ -63,12 +63,16 @@ function summarize(event: Event): string {
       return `granted by ${event.payload.approver}`;
     case "approval.denied":
       return `denied by ${event.payload.approver}: ${event.payload.reason}`;
+    case "treasurer.store_checked": {
+      const { store_price, detail } = event.payload;
+      return store_price ? `${detail}: ${money(store_price)}` : detail;
+    }
     case "treasurer.checkout_created":
       return `${event.payload.merchant} · ${money(event.payload.amount)} · ${event.payload.rail}`;
     case "treasurer.payment_authorized":
       return `${event.payload.payment_id} · ${money(event.payload.amount)}`;
     case "treasurer.checkout_handed_off":
-      return `${event.payload.merchant} · ${money(event.payload.amount)} before shipping · ${event.payload.url}`;
+      return `${event.payload.merchant} · ${money(event.payload.amount)} before shipping`;
     case "run.completed":
       return event.payload.outcome === "purchased"
         ? `sandbox purchase: ${event.payload.quantity} for ${money(event.payload.amount)}`
@@ -136,10 +140,50 @@ function DecisionCard({
   );
 }
 
+// Where a `human` run ends: the shop's link, and anything to know before using it.
+function HandoffCard({
+  handoff,
+  check,
+}: {
+  handoff: Extract<Event, { type: "treasurer.checkout_handed_off" }>["payload"];
+  check: Extract<Event, { type: "treasurer.store_checked" }>["payload"] | undefined;
+}) {
+  const warning = !check
+    ? "The price was not checked against the shop's own page."
+    : check.result === "match"
+      ? null
+      : `Check the price before you pay. We were quoted ${money(check.quoted)}, but ${check.detail}${
+          check.store_price ? ` (${money(check.store_price)})` : ""
+        }.`;
+  return (
+    <div className="mt-2 space-y-3 rounded-md border border-emerald-200 bg-emerald-50/50 p-4 text-sm dark:border-emerald-900 dark:bg-emerald-950/30">
+      {warning && (
+        <p className="rounded bg-amber-100 px-3 py-2 text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          {warning}
+        </p>
+      )}
+      <p>
+        Nothing has been bought. {money(handoff.amount)} is the item price; {handoff.merchant} adds
+        shipping and any tax at its checkout.
+      </p>
+      <a
+        href={handoff.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-block font-medium underline underline-offset-4"
+      >
+        {handoff.url_kind === "checkout" ? "Open checkout at" : "Open the product page at"}{" "}
+        {new URL(handoff.url).hostname}
+      </a>
+    </div>
+  );
+}
+
 export default function RunPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { events, connected } = useRunStream(id);
 
+  const storeCheck = events.find((e) => e.type === "treasurer.store_checked")?.payload;
   const terminal = events.find((e) => e.type === "run.completed" || e.type === "run.blocked");
 
   return (
@@ -187,6 +231,9 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
             </div>
             {(event.type === "analyst.decided" || event.type === "analyst.declined") && (
               <DecisionCard event={event} />
+            )}
+            {event.type === "treasurer.checkout_handed_off" && (
+              <HandoffCard handoff={event.payload} check={storeCheck} />
             )}
           </li>
         ))}

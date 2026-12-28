@@ -20,11 +20,12 @@ import { startRun } from "./run.js";
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
+  const mode = args.includes("--sandbox") ? "sandbox" : "human";
   const positional = args.filter((a) => !a.startsWith("--"));
   const brief = positional[0];
   const region = (positional[1] ?? "uk") as Region;
   if (!brief) {
-    console.error('usage: run:brief "<brief>" [uk|us]');
+    console.error('usage: run:brief "<brief>" [uk|us] [--sandbox]');
     process.exit(1);
   }
   if (!(region in REGIONS)) {
@@ -50,6 +51,7 @@ async function main(): Promise<void> {
     payments: new FakePaymentHandler(),
     brief,
     region,
+    mode,
     listener: (e) => {
       const detail = summarize(e);
       console.log(`  ${String(e.seq).padStart(2)} ${e.type.padEnd(28)} ${detail}`);
@@ -78,6 +80,10 @@ function summarize(e: Event): string {
       return `${e.payload.chosen.title} (${e.payload.chosen.price.amount_minor}), ${e.payload.alternatives_rejected.length} rejected`;
     case "analyst.declined":
       return `bought nothing, ${e.payload.candidates_rejected.length} rejected: ${e.payload.reason}`;
+    case "treasurer.store_checked":
+      return `${e.payload.result}: ${e.payload.detail}${e.payload.store_price ? ` (${e.payload.store_price.amount_minor} ${e.payload.store_price.currency})` : ""}`;
+    case "treasurer.checkout_handed_off":
+      return `${e.payload.amount.amount_minor} before shipping, pay here: ${e.payload.url}`;
     case "treasurer.payment_authorized":
       return `${e.payload.payment_id} for ${e.payload.amount.amount_minor}`;
     case "run.blocked":

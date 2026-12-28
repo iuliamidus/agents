@@ -59,6 +59,14 @@ class ScriptedLlm implements LlmClient {
     if (req.role === "scout") return scoutTurn(req);
     if (this.opts.refuseToBuy) return msg("end_turn", []);
 
+    if (req.tools?.some((t) => "name" in t && t.name === "hand_off_checkout")) {
+      if (this.toolTurn++ > 0) return msg("end_turn", []);
+      const quote_id = quoteIdFor(this.opts.buys?.ref ?? this.opts.chosenId ?? "");
+      return msg("tool_use", [
+        { type: "tool_use", id: "h1", name: "hand_off_checkout", input: { quote_id } },
+      ]);
+    }
+
     // Turn 1 opens the session, turn 2 pays for it, turn 3 stops.
     this.toolTurn++;
     if (this.toolTurn === 1) {
@@ -184,6 +192,7 @@ describe("startRun — happy path", () => {
       sources,
       brief: "a warm wool jumper under £50",
       region: "uk",
+      mode: "sandbox",
       listener: capture,
     });
 
@@ -196,6 +205,7 @@ describe("startRun — happy path", () => {
       "scout.candidate_added",
       "analyst.shortlisted",
       "analyst.decided",
+      "treasurer.store_checked",
       "treasurer.checkout_created",
       "treasurer.payment_authorized",
       "run.completed",
@@ -211,6 +221,7 @@ describe("startRun — happy path", () => {
       sources,
       brief: "a warm wool jumper",
       region: "uk",
+      mode: "sandbox",
       listener: capture,
     });
 
@@ -233,6 +244,7 @@ describe("startRun — happy path", () => {
       sources,
       brief: "a warm wool jumper",
       region: "uk",
+      mode: "sandbox",
       listener: capture,
     });
 
@@ -258,6 +270,7 @@ describe("startRun — happy path", () => {
       sources,
       brief: "a warm wool jumper",
       region: "uk",
+      mode: "sandbox",
       listener: capture,
     });
 
@@ -284,6 +297,7 @@ describe("startRun — failure paths", () => {
       sources: nothingFound,
       brief: "a warm wool jumper",
       region: "uk",
+      mode: "sandbox",
       listener: capture,
     });
 
@@ -316,6 +330,7 @@ describe("startRun — failure paths", () => {
       sources,
       brief: "a warm wool jumper",
       region: "uk",
+      mode: "sandbox",
       listener: capture,
     });
 
@@ -356,6 +371,7 @@ describe("startRun — failure paths", () => {
       sources,
       brief: "a warm wool jumper",
       region: "uk",
+      mode: "sandbox",
       listener: capture,
     });
 
@@ -377,6 +393,7 @@ describe("startRun — failure paths", () => {
       sources,
       brief: "a warm wool jumper",
       region: "uk",
+      mode: "sandbox",
       listener: capture,
     });
 
@@ -405,6 +422,7 @@ describe("the trail tells the truth about the purchase", () => {
       sources,
       brief: "a wool jumper",
       region: "uk",
+      mode: "sandbox",
       listener: capture,
     });
 
@@ -440,6 +458,78 @@ describe("the trail tells the truth about the purchase", () => {
   });
 });
 
+describe("the two endings", () => {
+  let charges = 0;
+  let trail: Event[] = [];
+  beforeEach(() => {
+    charges = 0;
+    trail = [];
+  });
+  const go = (mode: "human" | "sandbox", readPage: LiveSources["readPage"], buys = {}) =>
+    startRun({
+      db,
+      llm: new ScriptedLlm({ chosenId: "uk:jumper", buys }),
+      payments: {
+        id: "spy",
+        charge: async () => {
+          charges++;
+          return { ok: true, payment_id: "pi_spy" };
+        },
+      },
+      sources: { ...sources, readPage },
+      brief: "a wool jumper",
+      region: "uk",
+      mode,
+      listener: (e) => {
+        capture(e);
+        trail.push(e);
+      },
+    });
+  const find = (type: Event["type"]) => trail.find((e) => e.type === type)?.payload;
+  const inEuros = async () => [aListing({ minor: 4899, currency: "EUR" })];
+
+  it("ends a human run with the shop's own link, and pays nothing", async () => {
+    const { status } = await go("human", async () => [aListing({ minor: 4500 })]);
+    expect(status).toBe("completed");
+    expect(find("treasurer.checkout_handed_off")).toMatchObject({
+      url: "https://knitwear.example/buy/1:1",
+      url_kind: "checkout",
+      quantity: 1,
+    });
+    expect(find("run.completed")).toMatchObject({ outcome: "handed_off" });
+    expect(charges).toBe(0);
+  });
+
+  it("still hands a human the link when the currency differs, having said so", async () => {
+    await go("human", inEuros);
+    expect(find("treasurer.store_checked")).toMatchObject({
+      result: "currency_differs",
+      store_price: { amount_minor: 4899, currency: "EUR" },
+    });
+    expect(find("treasurer.checkout_handed_off")).toBeDefined();
+  });
+
+  it("stops a sandbox run when the shop's price is not the quoted one", async () => {
+    const { status } = await go("sandbox", inEuros);
+    expect(status).toBe("blocked");
+    expect(find("run.blocked")).toMatchObject({ blocked_by: "store_price_mismatch" });
+    expect(charges).toBe(0);
+  });
+
+  it("doesn't mistake an unreadable shop page for a match", async () => {
+    await go("human", async () => {
+      throw new Error("the site answered 403");
+    });
+    expect(find("treasurer.store_checked")).toMatchObject({ result: "unknown", store_price: null });
+  });
+
+  it("won't hand over a quote the analyst did not choose", async () => {
+    const { status } = await go("human", async () => [], { ref: "uk:jumper2" });
+    expect(status).toBe("blocked");
+    expect(find("treasurer.checkout_handed_off")).toBeUndefined();
+  });
+});
+
 describe("the guardian seam", () => {
   // W4 adds withGuardian here. Proving middleware wraps the payment-touching
   // tools now means that change is a one-line edit at the assembly site.
@@ -454,6 +544,7 @@ describe("the guardian seam", () => {
       sources,
       brief: "a warm wool jumper",
       region: "uk",
+      mode: "sandbox",
       listener: capture,
       middleware: [
         (tool) => ({

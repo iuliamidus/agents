@@ -42,7 +42,7 @@ export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): To
       if (!chosen || input.quote_id !== chosen.quote_id) {
         throw new Error(`refused: ${input.quote_id} is not the quote that was decided on`);
       }
-      if (ctx.state.purchase) throw new Error("refused: this run has already paid for its item");
+      if (ctx.state.ending) throw new Error("refused: this run has already paid for its item");
 
       // Priced from the quote itself, so what is paid is what was decided on.
       const result = openSession(
@@ -121,7 +121,7 @@ export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): To
       }
 
       const { sessionId, ...purchase } = checkout;
-      ctx.state.purchase = purchase;
+      ctx.state.ending = { outcome: "purchased", ...purchase };
 
       await ctx.emit({
         actor: "treasurer",

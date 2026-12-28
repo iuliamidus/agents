@@ -4,7 +4,7 @@
 // the two-renderer rule from docs/architecture.md applies to this boundary too.
 // Nothing is streamed that is not also persisted.
 
-import { type Event, Region, validateEvent } from "@openhouse/schema";
+import { type Event, Region, RunMode, validateEvent } from "@openhouse/schema";
 import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
@@ -20,6 +20,8 @@ import type { TokenSource } from "./tokens.js";
 const CreateRunRequest = z.object({
   brief: z.string().min(3).max(500),
   region: Region.default("uk"),
+  // The default is the ending where nothing is paid.
+  mode: RunMode.default("human"),
 });
 
 // In-process fan-out. One entry per run currently being watched; a run with no
@@ -98,7 +100,7 @@ export function createRunRoutes(
     if (!parsed.success) {
       return c.json({ error: "invalid request", detail: parsed.error.message }, 400);
     }
-    const { brief, region } = parsed.data;
+    const { brief, region, mode } = parsed.data;
 
     // The id is minted here so the response can carry it immediately: a run
     // takes tens of seconds, and the client watches the event stream rather
@@ -111,6 +113,7 @@ export function createRunRoutes(
       tokens,
       brief,
       region,
+      mode,
       runId,
       sources,
       listener: (event) => publish(event.run_id, event),

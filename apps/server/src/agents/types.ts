@@ -1,6 +1,7 @@
 import type { Event, Intent, Money, Quote } from "@openhouse/schema";
 import type { z } from "zod/v4";
 import type { Db } from "../db.js";
+import type { StoreCheck } from "./store-check.js";
 
 // ── Tools ───────────────────────────────────────────────────────────────────
 //
@@ -47,8 +48,10 @@ export interface RunState {
   declineReason: string | null;
   /** The session the Treasurer opened, and what is in it. */
   checkout: (Purchase & { sessionId: string }) | null;
-  /** Set only once payment succeeded. What run.completed reports. */
-  purchase: Purchase | null;
+  /** What the shop's own page said about the chosen quote. */
+  storeCheck: StoreCheck | null;
+  /** Set only once payment succeeded or the link was handed over. What run.completed reports. */
+  ending: (Purchase & { outcome: "purchased" | "handed_off" }) | null;
 }
 
 export interface Purchase {

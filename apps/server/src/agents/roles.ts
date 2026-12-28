@@ -15,7 +15,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Intent, Quote } from "@openhouse/schema";
-import { REGIONS, type Region } from "@openhouse/schema";
+import { REGIONS, type Region, type RunMode } from "@openhouse/schema";
 import { z } from "zod/v4";
 import { getPrompt } from "../prompts/index.js";
 import type { LiveSources } from "../sources/index.js";
@@ -284,6 +284,7 @@ export async function runTreasurer(
   llm: LlmClient,
   tools: Tool[],
   currency: string,
+  mode: RunMode,
 ): Promise<void> {
   const chosen = ctx.state.chosen;
   if (!chosen) throw new Error("treasurer ran before a decision was made");
@@ -293,7 +294,11 @@ export async function runTreasurer(
   const messages: Parameters<LlmClient["complete"]>[0]["messages"] = [
     {
       role: "user",
-      content: `Buy this, quantity 1:\n${JSON.stringify({
+      content: `${
+        mode === "human"
+          ? "The shopper pays for this one themselves. Hand over the shop's link with hand_off_checkout"
+          : "Buy this, quantity 1"
+      }:\n${JSON.stringify({
         quote_id: chosen.quote_id,
         title: chosen.title,
         price: chosen.price,
