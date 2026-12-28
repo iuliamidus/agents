@@ -2,8 +2,10 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { Event } from "@openhouse/schema";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type Db, createInMemoryDb } from "../db.js";
-import { events, products } from "../db/schema.js";
+import { events } from "../db/schema.js";
 import { FakePaymentHandler } from "../payments/handler.js";
+import { aListing } from "../sources/__fixtures__/listing.js";
+import type { LiveSources } from "../sources/index.js";
 import type { LlmClient, LlmRequest } from "./llm.js";
 import { startRun } from "./run.js";
 
@@ -54,6 +56,7 @@ class ScriptedLlm implements LlmClient {
 
   async complete(req: LlmRequest): Promise<Anthropic.Message> {
     this.calls.push(req.role);
+    if (req.role === "scout") return scoutTurn(req);
     if (this.opts.refuseToBuy) return msg("end_turn", []);
 
     // Turn 1 opens the session, turn 2 pays for it, turn 3 stops.
@@ -86,6 +89,20 @@ class ScriptedLlm implements LlmClient {
   }
 }
 
+// Search once, then nominate every quote that came back.
+function scoutTurn(req: LlmRequest): Anthropic.Message {
+  const last = req.messages.at(-1)?.content;
+  const result = Array.isArray(last) ? last.find((b) => b.type === "tool_result") : undefined;
+  if (!result) {
+    return msg("tool_use", [
+      { type: "tool_use", id: "s1", name: "search_catalog", input: { query: "wool jumper" } },
+    ]);
+  }
+  const found = JSON.parse(String((result as { content?: unknown }).content));
+  const quote_ids = found.quotes.map((q: { quote_id: string }) => q.quote_id);
+  return msg("tool_use", [{ type: "tool_use", id: "s2", name: "nominate", input: { quote_ids } }]);
+}
+
 // The scripted Treasurer needs the session id the first tool call produced.
 let lastSessionId: string | null = null;
 
@@ -113,57 +130,17 @@ function msg(stop: string, content: unknown[]): Anthropic.Message {
   } as Anthropic.Message;
 }
 
-function seed(db: Db) {
-  db.insert(products)
-    .values([
-      {
-        id: "uk:jumper",
-        title: "Merino wool jumper",
-        description: "A warm merino wool jumper.",
-        merchant: "Finisterre",
-        category: "knitwear",
-        tags: '["wool"]',
-        imageUrl: null,
-        availability: "in_stock",
-        priceAmountMinor: 4500,
-        priceCurrency: "GBP",
-        provenanceSourceId: "finisterre",
-        provenanceUrl: "https://finisterre.com/p/jumper",
-        provenanceFetchedAt: "2026-09-01T10:00:00.000Z",
-      },
-      {
-        id: "uk:jumper2",
-        title: "Lambswool jumper",
-        description: "A wool jumper.",
-        merchant: "Lucy & Yak",
-        category: "knitwear",
-        tags: '["wool"]',
-        imageUrl: null,
-        availability: "in_stock",
-        priceAmountMinor: 3800,
-        priceCurrency: "GBP",
-        provenanceSourceId: "lucyandyak",
-        provenanceUrl: "https://lucyandyak.com/p/jumper",
-        provenanceFetchedAt: "2026-09-01T10:00:00.000Z",
-      },
-      {
-        id: "us:jumper",
-        title: "Wool jumper",
-        description: "A wool jumper priced in dollars.",
-        merchant: "Allbirds",
-        category: "knitwear",
-        tags: '["wool"]',
-        imageUrl: null,
-        availability: "in_stock",
-        priceAmountMinor: 4000,
-        priceCurrency: "USD",
-        provenanceSourceId: "allbirds",
-        provenanceUrl: "https://allbirds.com/p/jumper",
-        provenanceFetchedAt: "2026-09-01T10:00:00.000Z",
-      },
-    ])
-    .run();
-}
+// What the stores "answer". The dollar one has slipped past the currency filter,
+// as really happens.
+const sources: LiveSources = {
+  searchCatalog: async () => [
+    aListing({ product_ref: "uk:jumper", title: "Merino wool jumper", minor: 4500 }),
+    aListing({ product_ref: "uk:jumper2", title: "Lambswool jumper", minor: 3800 }),
+    aListing({ product_ref: "us:jumper", title: "Wool jumper", minor: 4000, currency: "USD" }),
+  ],
+  readPage: async () => [],
+};
+const nothingFound: LiveSources = { searchCatalog: async () => [], readPage: async () => [] };
 
 function typesOf(db: Db, runId: string): string[] {
   return db
@@ -187,7 +164,6 @@ function blockedPayload(db: Db, runId: string): { reason: string; blocked_by: st
 let db: Db;
 beforeEach(() => {
   db = createInMemoryDb();
-  seed(db);
   lastSessionId = null;
   quoteIds.clear();
 });
@@ -205,6 +181,7 @@ describe("startRun — happy path", () => {
       db,
       llm,
       payments: new FakePaymentHandler(),
+      sources,
       brief: "a warm wool jumper under £50",
       region: "uk",
       listener: capture,
@@ -214,7 +191,6 @@ describe("startRun — happy path", () => {
     expect(typesOf(db, result.runId)).toEqual([
       "run.created",
       "brief.parsed",
-      "scout.source_queried",
       "scout.source_queried",
       "scout.candidate_added",
       "scout.candidate_added",
@@ -232,6 +208,7 @@ describe("startRun — happy path", () => {
       db,
       llm,
       payments: new FakePaymentHandler(),
+      sources,
       brief: "a warm wool jumper",
       region: "uk",
       listener: capture,
@@ -253,6 +230,7 @@ describe("startRun — happy path", () => {
       db,
       llm,
       payments: new FakePaymentHandler(),
+      sources,
       brief: "a warm wool jumper",
       region: "uk",
       listener: capture,
@@ -277,6 +255,7 @@ describe("startRun — happy path", () => {
       db,
       llm,
       payments: new FakePaymentHandler(),
+      sources,
       brief: "a warm wool jumper",
       region: "uk",
       listener: capture,
@@ -302,13 +281,19 @@ describe("startRun — failure paths", () => {
       db: empty,
       llm,
       payments: new FakePaymentHandler(),
+      sources: nothingFound,
       brief: "a warm wool jumper",
       region: "uk",
       listener: capture,
     });
 
     expect(result.status).toBe("blocked");
-    expect(typesOf(empty, result.runId)).toEqual(["run.created", "brief.parsed", "run.blocked"]);
+    expect(typesOf(empty, result.runId)).toEqual([
+      "run.created",
+      "brief.parsed",
+      "scout.source_queried",
+      "run.blocked",
+    ]);
     expect(blockedPayload(empty, result.runId).blocked_by).toBe("no_suitable_candidate");
   });
 
@@ -328,13 +313,14 @@ describe("startRun — failure paths", () => {
       db,
       llm,
       payments: new FakePaymentHandler(),
+      sources,
       brief: "a warm wool jumper",
       region: "uk",
       listener: capture,
     });
 
     expect(result.status).toBe("blocked");
-    expect(llm.calls).toEqual(["intent", "analyst"]);
+    expect(llm.calls).toEqual(["intent", "scout", "scout", "analyst"]);
     expect(typesOf(db, result.runId).slice(-3)).toEqual([
       "analyst.shortlisted",
       "analyst.declined",
@@ -367,6 +353,7 @@ describe("startRun — failure paths", () => {
       db,
       llm,
       payments: new FakePaymentHandler(),
+      sources,
       brief: "a warm wool jumper",
       region: "uk",
       listener: capture,
@@ -387,6 +374,7 @@ describe("startRun — failure paths", () => {
       db,
       llm,
       payments: new FakePaymentHandler(),
+      sources,
       brief: "a warm wool jumper",
       region: "uk",
       listener: capture,
@@ -410,7 +398,15 @@ describe("the trail tells the truth about the purchase", () => {
         .find((e) => e.runId === runId && e.type === type)?.payloadJson ?? "{}",
     );
   const go = (llm: ScriptedLlm, payments = new FakePaymentHandler()) =>
-    startRun({ db, llm, payments, brief: "a wool jumper", region: "uk", listener: capture });
+    startRun({
+      db,
+      llm,
+      payments,
+      sources,
+      brief: "a wool jumper",
+      region: "uk",
+      listener: capture,
+    });
 
   it("reports what was paid for, not what the analyst decided", async () => {
     const { runId } = await go(new ScriptedLlm({ chosenId: "uk:jumper", buys: { quantity: 10 } }));
@@ -435,19 +431,12 @@ describe("the trail tells the truth about the purchase", () => {
     expect(paid.order_id).toMatch(/^order_/);
   });
 
-  it("labels a stored price as stored, with the time it was really fetched", async () => {
+  it("pays the price that was quoted, with no stored product to look it up in", async () => {
     const { runId } = await go(new ScriptedLlm({ chosenId: "uk:jumper" }));
-    expect(payloadOf(runId, "scout.source_queried").source_type).toBe("stored_catalogue");
-    expect(payloadOf(runId, "scout.candidate_added").quote).toMatchObject({
-      source: "stored_catalogue",
-      fetched_at: "2026-09-01T10:00:00.000Z",
+    expect(payloadOf(runId, "treasurer.payment_authorized").amount).toEqual({
+      amount_minor: 4500,
+      currency: "GBP",
     });
-  });
-
-  it("keeps a product found on the open web distinguishable", async () => {
-    db.update(products).set({ provenanceSourceId: "websearch" }).run();
-    const { runId } = await go(new ScriptedLlm({ chosenId: "uk:jumper" }));
-    expect(payloadOf(runId, "scout.source_queried").source_type).toBe("web");
   });
 });
 
@@ -462,6 +451,7 @@ describe("the guardian seam", () => {
       db,
       llm,
       payments: new FakePaymentHandler(),
+      sources,
       brief: "a warm wool jumper",
       region: "uk",
       listener: capture,

@@ -12,10 +12,14 @@ import type { z } from "zod/v4";
 import type { ResolvedPrompt } from "../prompts/index.js";
 
 // Per-role models. The Analyst reasons and its rationale is rendered verbatim in
-// the demo, so it gets the strongest model; Scout and Treasurer mostly shuffle
+// the demo, so it gets the strongest model; the Treasurer mostly shuffles
 // structured data between tools. Env-overridable so a run can be re-priced
 // without a code change.
 export const MODELS = {
+  // Scout runs a loop, re-reading its search results each turn, so it is where
+  // tokens pile up. It picks queries and discards the wrong kind of item; the
+  // careful comparison is the Analyst's.
+  scout: process.env.OPENHOUSE_MODEL_SCOUT ?? "claude-sonnet-5-6",
   analyst: process.env.OPENHOUSE_MODEL_ANALYST ?? "claude-opus-5",
   treasurer: process.env.OPENHOUSE_MODEL_TREASURER ?? "claude-haiku-4-5",
   // Intent parsing is a system step, not an agent, but a misparsed budget or
@@ -25,6 +29,10 @@ export const MODELS = {
 } as const;
 
 export type Role = keyof typeof MODELS;
+
+// How hard each role thinks, for models that take the setting. Scout's work is
+// many small steps, where a high setting costs time and buys little.
+const EFFORT = { scout: "low", analyst: "high", treasurer: "high", intent: "high" } as const;
 
 // Claude 5-family models take adaptive thinking and `output_config.effort`.
 // Haiku 4.5 predates both: it rejects `effort` outright and uses the older
@@ -38,7 +46,9 @@ export interface LlmRequest {
   role: Role;
   system: string;
   messages: Anthropic.MessageParam[];
-  tools?: Anthropic.Tool[];
+  tools?: Anthropic.ToolUnion[];
+  /** Cuts the call off, for roles that work to a deadline. */
+  signal?: AbortSignal;
   maxTokens?: number;
   /**
    * Which prompt produced this call. Recorded on the generation so a decision's
@@ -74,16 +84,25 @@ export class AnthropicLlmClient implements LlmClient {
     );
 
     try {
-      const message = await this.client.messages.create({
-        model,
-        max_tokens: req.maxTokens ?? 16000,
-        system: req.system,
-        messages: req.messages,
-        ...(req.tools ? { tools: req.tools } : {}),
-        ...(isClaude5Family(model)
-          ? { thinking: { type: "adaptive" as const }, output_config: { effort: "high" as const } }
-          : {}),
-      });
+      const message = await this.client.messages.create(
+        {
+          model,
+          max_tokens: req.maxTokens ?? 16000,
+          system: req.system,
+          messages: req.messages,
+          ...(req.tools ? { tools: req.tools } : {}),
+          ...(isClaude5Family(model)
+            ? {
+                thinking: { type: "adaptive" as const },
+                output_config: { effort: EFFORT[req.role] },
+              }
+            : {}),
+          // A loop resends everything so far on every turn; caching makes the
+          // repeats cheap.
+          ...(req.tools ? { cache_control: { type: "ephemeral" as const } } : {}),
+        },
+        { signal: req.signal },
+      );
 
       generation.update({ output: message.content, ...usageOf(message) }).end();
 
@@ -112,7 +131,7 @@ export class AnthropicLlmClient implements LlmClient {
         messages: req.messages,
         output_config: {
           format: zodOutputFormat(req.schema),
-          ...(isClaude5Family(model) ? { effort: "high" as const } : {}),
+          ...(isClaude5Family(model) ? { effort: EFFORT[req.role] } : {}),
         },
         ...(isClaude5Family(model) ? { thinking: { type: "adaptive" as const } } : {}),
       });

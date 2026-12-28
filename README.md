@@ -64,15 +64,12 @@ Full detail: [`docs/architecture.md`](docs/architecture.md) (the map) and
 
 ## Where the products come from
 
-**Planned (next):** Scout searches live on every run, through
+Scout searches live on every run, through
 [Shopify's Global Catalog](https://shopify.dev/docs/agents/catalog/global-catalog)
-and open-web search. Prices belong to the run that saw them; there is no stored
-catalogue.
+and open-web search. Prices belong to the run that saw them; agents never search
+a stored catalogue. (The old one is still in the repo and is being removed.)
 
-**Today:** Scout searches a local SQLite catalogue, filled from the stores in
-`apps/server/sources.yaml`, with optional open-web discovery per run.
-
-Either way the rule is **machine-published data only** — catalog APIs, public
+The rule is **machine-published data only** — catalog APIs, public
 JSON and schema.org data. Never scraping human-facing HTML, never working around
 robots.txt.
 

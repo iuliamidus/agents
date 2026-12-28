@@ -175,3 +175,17 @@ Decided and documented; not built yet. This is W3b.
 - **`stored_catalogue` is a temporary quote source.** The pipeline has to keep working until Scout is live, and calling an ingested price "web" or "shopify" would be a lie in the trail. It goes when the `products` table does.
 - **Old runs were cleared, not migrated:** 14 local test runs, backed up first. Versioning events would be code kept for data nobody needs. A run with unreadable events now says how many, instead of looking complete.
 - **The model-facing field is still `chosen_product_id`,** holding a `quote_id`. The live prompt in Langfuse uses that name, so both change together when Scout's prompts are pushed.
+
+## W3b — live Scout (2026-12-28)
+
+- **Scout is now a model-driven loop over live sources;** the keyword search over stored products is gone. Choosing queries is judgment. Reading prices is not, and stays in code.
+- **First live run:** 46 seconds from brief to a Stripe test payment. Two Shopify searches, seven nominations from seven shops, bought at £42.00. It never needed web search, so that path is covered by scripted tests only.
+- **Finding: a quoted price can be a conversion.** The chosen pot was £42.00 in the catalogue and €48.99 on the Irish shop's page. The other six matched exactly. "Nothing converts" holds for our code but not for the source; open in `design.md` §11.
+- **Scout may only open pages `web_search` returned.** Otherwise a listing could send it to an address of its choosing, with the brief written into the URL.
+- **Pages are fetched with `node:https`, not `fetch()`,** because its lookup hook lets us check the address actually connected to. Checking first and fetching second leaves a gap a hostile name server can use.
+- **robots.txt now follows RFC 9309.** The old parser missed grouped agents, wildcards and rules naming our bot.
+- **An ambiguous price is no price.** Ranges and unlabelled variants are dropped, not guessed.
+- **`scout.source_queried` records why a source failed.** "Nothing found" and "the shop was down" must not look the same.
+- **Basic `web_search_20250305`, not the filtering version,** which brings a code-execution container into the loop for little gain here.
+- **Scout uses Sonnet at low effort, with prompt caching.** A loop re-reads its results every turn, so this is where tokens add up.
+- **`stored_catalogue` lasted one commit;** nothing writes it now, so it is gone from the schema.

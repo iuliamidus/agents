@@ -11,22 +11,20 @@ import "../preflight.js";
 
 import { flushTracing, shutdownTracing } from "../observability/instrumentation.js";
 
-import Anthropic from "@anthropic-ai/sdk";
 import { type Event, REGIONS, type Region } from "@openhouse/schema";
 import { createDb } from "../db.js";
-import { createFetcher } from "../ingest/fetcher.js";
 import { FakePaymentHandler } from "../payments/handler.js";
+import { liveSources } from "../sources/index.js";
 import { llmFromEnv } from "./llm.js";
 import { startRun } from "./run.js";
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const discover = args.includes("--discover");
   const positional = args.filter((a) => !a.startsWith("--"));
   const brief = positional[0];
   const region = (positional[1] ?? "uk") as Region;
   if (!brief) {
-    console.error('usage: run:brief "<brief>" [uk|us] [--discover]');
+    console.error('usage: run:brief "<brief>" [uk|us]');
     process.exit(1);
   }
   if (!(region in REGIONS)) {
@@ -43,21 +41,12 @@ async function main(): Promise<void> {
   }
 
   console.log(`brief:  ${brief}`);
-  console.log(
-    `region: ${region} (${REGIONS[region].currency})${discover ? " · open-web discovery on" : ""}\n`,
-  );
+  console.log(`region: ${region} (${REGIONS[region].currency})\n`);
 
   const result = await startRun({
     db: createDb(),
     llm,
-    ...(discover
-      ? {
-          discovery: {
-            anthropic: new Anthropic(),
-            fetcher: createFetcher({ cacheDir: "data/cache" }),
-          },
-        }
-      : {}),
+    sources: liveSources(),
     payments: new FakePaymentHandler(),
     brief,
     region,
@@ -80,9 +69,11 @@ function summarize(e: Event): string {
       return `item="${i.item}" budget=${i.budget?.amount_minor ?? "none"}`;
     }
     case "scout.source_queried":
-      return `${e.payload.source_id}: ${e.payload.result_count} hit(s) for "${e.payload.query ?? ""}"`;
+      return e.payload.error
+        ? `${e.payload.source_id}: failed, ${e.payload.error} ("${e.payload.query ?? ""}")`
+        : `${e.payload.source_id}: ${e.payload.result_count} hit(s) for "${e.payload.query ?? ""}"`;
     case "scout.candidate_added":
-      return `${e.payload.quote.title} — ${e.payload.quote.price.amount_minor}`;
+      return `${e.payload.quote.title} — ${e.payload.quote.price.amount_minor} at ${e.payload.quote.merchant}`;
     case "analyst.decided":
       return `${e.payload.chosen.title} (${e.payload.chosen.price.amount_minor}), ${e.payload.alternatives_rejected.length} rejected`;
     case "analyst.declined":

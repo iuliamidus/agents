@@ -44,7 +44,7 @@ export type IntentOutput = z.infer<typeof IntentOutput>;
 // bad candidate, which is how a dutch-oven brief once bought coffee.
 export const AnalystOutput = z.object({
   // Named for the prompt, which says chosen_product_id. The value is a quote_id;
-  // both names change together when Scout and its prompts do.
+  // both names change together when the prompt in Langfuse is next updated.
   chosen_product_id: z
     .string()
     .nullable()

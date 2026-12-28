@@ -284,7 +284,7 @@ Write no product code. If it doesn't work, stop and give me options.
 change the events listed in docs/architecture.md "Event flow". Say what happens
 to runs already stored under the old shapes. Own commit, tests included.
 ```
-**Session 3 — live Scout.**
+**Session 3 — live Scout.** ✅ Done 2026-12-28. The prompt used:
 ```
 /plan Turn Scout into a bounded, hand-rolled tool loop per docs/design.md §9.2:
 search_catalog, web_search, read_product_page, nominate. Our code parses every

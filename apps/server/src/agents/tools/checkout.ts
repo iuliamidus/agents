@@ -6,7 +6,7 @@
 // it exists.
 
 import { z } from "zod/v4";
-import { completeCheckoutSession, createCheckoutSession } from "../../acp/service.js";
+import { completeCheckoutSession, openSession } from "../../acp/service.js";
 import type { PaymentHandler } from "../../payments/handler.js";
 import type { TokenSource } from "../tokens.js";
 import type { Tool } from "../types.js";
@@ -44,9 +44,12 @@ export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): To
       }
       if (ctx.state.purchase) throw new Error("refused: this run has already paid for its item");
 
-      const result = createCheckoutSession(ctx.db, {
-        items: [{ id: chosen.product_ref, quantity: input.quantity }],
-      });
+      // Priced from the quote itself, so what is paid is what was decided on.
+      const result = openSession(
+        ctx.db,
+        [{ ...chosen, id: chosen.quote_id, quantity: input.quantity }],
+        chosen.price.currency,
+      );
       const body = result.body as Record<string, unknown>;
       if (result.status >= 400) {
         throw new Error(`checkout session not created: ${JSON.stringify(body)}`);

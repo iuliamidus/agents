@@ -7,8 +7,9 @@ identical stream. This document is the map; `docs/brief.md` is the rationale,
 design, and `docs/decisions.md` is the running decision log.
 
 > **Target vs. today.** The diagram and data flow below describe the target:
-> agents that search live, with no stored product catalogue. That is W3b and is
-> not built yet. The code today still shops an ingested SQLite catalogue. The
+> agents that search live, with no stored product catalogue. Scout does search
+> live today. The `human` ending and the Guardian are not built, and the old
+> catalogue is unused by agents but not yet deleted. The
 > [implementation status](#implementation-status) table says which is which.
 
 ## Technology stack
@@ -21,9 +22,9 @@ design, and `docs/decisions.md` is the running decision log.
 | Web | Next.js (App Router) + Tailwind + shadcn/ui | plain live event log today; console + house renderers planned |
 | Validation | Zod | one schema layer; source of runtime + static types |
 | Database | SQLite via better-sqlite3 + Drizzle ORM | runs, events and sandbox checkout sessions; audit records in W4. The `products` table is removed in W3b |
-| Live product data | Shopify Global Catalog (UCP over MCP); Claude `web_search` + JSON-LD | planned, W3b. Called per run, never stored as a catalogue |
+| Live product data | Shopify Global Catalog (UCP over MCP); Claude `web_search` + JSON-LD | live. Called per run, never stored as a catalogue |
 | Payments | Stripe test mode, sandbox runs only | SPT → PaymentIntent handler verified live; fake handler kept for tests |
-| Agents | Anthropic TypeScript SDK (Opus for Intent/Analyst, Haiku for Treasurer tool use) | hand-rolled sequential loop, no agent framework |
+| Agents | Anthropic TypeScript SDK (Opus for Intent/Analyst, Sonnet for Scout, Haiku for Treasurer) | hand-rolled sequential loop, no agent framework |
 | Tracing | Langfuse (dev-side) + prompt management with repo-committed fallbacks | per-agent-step traces live |
 | Lint/format | Biome | `pnpm lint`, `pnpm format` |
 | Tests | Vitest | `pnpm test` (all packages) |
@@ -38,9 +39,10 @@ apps/
       acp/           checkout endpoints: types (wire), service (logic), routes (HTTP)
       agents/        hand-rolled Intent → Scout → Analyst → Treasurer pipeline
                      roles, outputs (model-facing Zod), tokens (SPT minting), run orchestrator
-      agents/discover.ts   opt-in web discovery (folded into Scout in W3b)
-      ingest/        jsonld, shopify and websearch adapters, fetcher, robots gate
-                     (W3b keeps the JSON-LD reader, fetcher and robots gate; the rest goes)
+                     tools/scout.ts and tools/checkout.ts are what agents can do
+      sources/       where Scout looks: Shopify catalogue client, guarded page
+                     fetcher, robots.txt, product-page (JSON-LD) reader
+      ingest/        the old catalogue loader; unused by agents, deleted in W3b
       db/            Drizzle schema, seed data, seed CLI (seed goes in W3b)
       payments/      PaymentHandler seam (FakePaymentHandler + StripePaymentHandler)
       prompts/       Langfuse prompt management with committed fallbacks
@@ -128,12 +130,8 @@ type that crosses an arrow inside the server, and every event on the stream.
 Agents never message each other. The orchestrator (`agents/run.ts`) calls them
 in order, and each reads what the previous one left behind.
 
-**Today.** Scout turns stored products into quotes, and the Analyst and
-Treasurer pass a `quote_id`. Two gaps remain: `RunState` still lives only in
-server memory, with events written alongside, and checkout still reads the
-price from the `products` table.
-
-**Target (W3b).** Three rules:
+Three rules, all in place except that `RunState` still lives in server memory
+with events written alongside, rather than being rebuilt from them (rule 2):
 
 1. **Our code writes prices; models only refer to them.** A source response is
    parsed by code into a `Quote` with a `quote_id`. The Analyst and Treasurer
@@ -168,22 +166,21 @@ checkout, and the UI must say so.
 
 ## Implementation status
 
-What exists today (end of W3). See `docs/plan.md` for the schedule.
+What exists today (part-way through W3b). See `docs/plan.md` for the schedule.
 
 | Component | Status | Where |
 |---|---|---|
 | Event schema (17 lifecycle events, `Quote`, run mode) | ✅ built | `packages/schema` |
-| Agent pipeline (Intent → Scout → Analyst → Treasurer) | ✅ built, live end to end; Scout searches the local catalogue | `apps/server/src/agents` |
+| Agent pipeline (Intent → Scout → Analyst → Treasurer) | ✅ built, live end to end | `apps/server/src/agents` |
 | Analyst decline path | ✅ built, verified live | `apps/server/src/agents` |
-| ACP merchant endpoints (create/get/complete/cancel) | ✅ built (documented subset); priced from the catalogue until W3b | `apps/server/src/acp` |
+| ACP merchant endpoints (create/get/complete/cancel) | ✅ built (documented subset). Runs are priced from the quote; the HTTP endpoint still uses the `products` table | `apps/server/src/acp` |
 | Payment seam (fake + Stripe test mode) | ✅ built, Stripe verified live | `apps/server/src/payments` |
 | Run event stream (persisted + replay) | ✅ built | `apps/server/src/agents/routes.ts` |
 | Langfuse tracing + prompt management | ✅ built (committed fallbacks) | `apps/server/src/observability`, `src/prompts` |
 | Plain live event log (web) | ✅ built | `apps/web/app/runs` |
-| Stored catalogue + ingestion (JSON-LD, Shopify `products.json`) | ♻️ built; removed in W3b | `apps/server/src/ingest`, `src/db` |
-| Opt-in web discovery (`web_search` + JSON-LD) | ♻️ built; becomes a Scout tool in W3b | `apps/server/src/agents/discover.ts` |
-| Quotes passed by id | ✅ built, from stored products until Scout is live | `apps/server/src/agents/quotes.ts` |
-| Live Scout, `human` ending | ⬜ W3b (next) | `packages/schema`, `apps/server/src/agents` |
+| Stored catalogue + ingestion (JSON-LD, Shopify `products.json`) | ♻️ no longer used by agents; to be deleted in W3b | `apps/server/src/ingest`, `src/db` |
+| Live Scout, quotes passed by id | ✅ built; Shopify path verified live, web-search path tested with scripts only | `apps/server/src/agents/tools/scout.ts`, `src/sources` |
+| `human` ending | ⬜ W3b (next) | `apps/server/src/agents` |
 | Guardian gateway (7 checks + audit) | ⬜ W4 | `packages/guardian` |
 | Console renderer | ⬜ W5 | `apps/web` |
 | House renderer (PixiJS) | ⬜ W6 | `apps/web` |

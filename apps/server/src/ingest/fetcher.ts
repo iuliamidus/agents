@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type RobotsGate, createRobotsGate } from "./robots.js";
+import { type RobotsGate, createRobotsGate } from "../sources/robots.js";
 
 // Identifies our fetcher to servers and in robots.txt terms.
 const USER_AGENT = "OpenHouseBot/0.1 (+https://github.com/iuliamidus/agents)";

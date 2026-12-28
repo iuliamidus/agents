@@ -369,13 +369,11 @@ reasoned rejections → checkout → a real Stripe test-mode SPT and PaymentInte
 
 ---
 
-## 9. Live discovery (planned, W3b)
+## 9. Live discovery (W3b)
 
-Replaces catalogue ingestion. **Built so far:** the schema (`Quote`, run mode, the
-new events) and passing quotes by id. Live search and the `human` ending are not;
-until then quotes are made from stored products and labelled `stored_catalogue`. Today
-`ingest/` fills a `products` table from `sources.yaml` through JSON-LD and
-Shopify `products.json` adapters, and an opt-in `discover` step adds web finds.
+Replaces catalogue ingestion. **Built:** §9.1–9.3 and the sandbox half of §9.4.
+**Not built:** the `human` ending. The old `ingest/` code and `products` table
+are no longer used by agents and are deleted last.
 
 ### 9.1 `Quote`
 
@@ -416,9 +414,16 @@ A bounded, hand-rolled tool loop, the same shape as the Treasurer's:
 - **`nominate`** — ends the search with a list of `quote_id`s and is the only
   way a candidate reaches the Analyst.
 
-Limits, all enforced in code: searches, pages, nominated candidates and total
-time per run. Page reads need a timeout, a size limit, and a refusal to fetch
-private or local addresses, since a model is choosing the URLs.
+Limits are enforced in code (`SCOUT_LIMITS`): 4 catalogue searches, 3 web
+searches, 6 page reads, 8 nominations, 90 seconds of searching. The model picks
+the URLs, so Scout can only open pages that `web_search` returned in this run,
+and `sources/public-web.ts` treats each as hostile: https only, public addresses
+only (checked on the address actually connected to, and again at every
+redirect), robots.txt, a time limit and a size limit.
+
+A page that shows a price range, or several prices without saying what each is
+for, yields nothing. A Shopify title gets its options added, because a price is
+for one size and the title alone doesn't say which.
 
 One source failing is a degraded run, not a failed one. Expect the web to be
 thin: in our October test all four large UK retailers answered 403, and we do
@@ -484,6 +489,12 @@ feeds the Analyst the same recorded quotes twice.
   requesting more data than needed. Neither addresses audit records. Until
   Shopify confirms, log only nominated quotes and only the fields in §9.1. If
   it isn't allowed, the log keeps the decision and a reference, not the price.
+- **Converted prices** — Shopify can quote a foreign shop in pounds. In the first
+  live run the chosen pot was quoted at £42.00 while the Irish shop's own page
+  said €48.99; the other six candidates matched their pages exactly. The reply
+  doesn't mark such prices, so our currency check can't see them. Settle it
+  before the `human` ending: read the shop's page for the chosen quote, and
+  refuse or ask for approval when its currency differs.
 - **Category rules** — catalogue results carry no category field, so the
   Guardian's category rule needs another basis: a category filter on the search,
   or a classification that is recorded as ours.
@@ -517,8 +528,9 @@ with the schema change.
 3. ✅ **Scout reported every source as `shopify`** (`agents/roles.ts`).
 4. **Checkout accepts bad sessions:** an expired session can still be paid, and
    the caller's `currency` overrides the item's own.
-5. **robots.txt rules are missed** when user agents are grouped, when a rule
-   uses `*`, or when it names our bot.
+5. ✅ **robots.txt rules were missed** when user agents were grouped, when a rule
+   used `*`, or when it named our bot. Now follows RFC 9309, including staying
+   out when a failing site can't serve the file.
 6. **The run stream has gaps:** events emitted during replay can be missed, and
    an unknown run id streams forever.
 7. **Rejections aren't checked for completeness**, so a candidate can go

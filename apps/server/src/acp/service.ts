@@ -1,6 +1,7 @@
+import type { Availability, Money } from "@openhouse/schema";
 import { inArray } from "drizzle-orm";
 import type { Db } from "../db.js";
-import { type ProductRow, checkoutSessions, products } from "../db/schema.js";
+import { checkoutSessions, products } from "../db/schema.js";
 import type { PaymentHandler } from "../payments/handler.js";
 import {
   API_VERSION,
@@ -33,30 +34,38 @@ function errorBody(code: string, content: string): { messages: Message[] } {
   return { messages: [{ type: "error", code, content_type: "plain", content }] };
 }
 
-function money(amount: number, currency: string): string {
+function formatMoney(amount: number, currency: string): string {
   return `${(amount / 100).toFixed(2)} ${currency}`;
 }
 
-// Build the line items + totals for a set of catalog rows and requested quantities.
-function buildLineItems(
-  rows: ProductRow[],
-  quantities: Map<string, number>,
-): { lineItems: LineItem[]; subtotal: number } {
+// Something with a known price that can go in a session. Where the price came from
+// is the caller's business: a run passes the quote that was decided on, and the
+// HTTP endpoint looks items up in our own catalogue.
+export interface SessionItem {
+  id: string;
+  title: string;
+  description: string;
+  price: Money;
+  availability: Availability;
+  quantity: number;
+}
+
+function buildLineItems(items: SessionItem[]): { lineItems: LineItem[]; subtotal: number } {
   let subtotal = 0;
-  const lineItems = rows.map((row) => {
-    const quantity = quantities.get(row.id) ?? 0;
-    const lineTotal = row.priceAmountMinor * quantity;
+  const lineItems = items.map((item) => {
+    const { quantity } = item;
+    const lineTotal = item.price.amount_minor * quantity;
     subtotal += lineTotal;
     return {
-      id: `li_${row.id}`,
-      item: { id: row.id, name: row.title, unit_amount: row.priceAmountMinor },
+      id: `li_${item.id}`,
+      item: { id: item.id, name: item.title, unit_amount: item.price.amount_minor },
       quantity,
-      name: row.title,
-      description: row.description,
+      name: item.title,
+      description: item.description,
       totals: [
         {
           type: "total",
-          display_text: `Line total (${money(lineTotal, row.priceCurrency)})`,
+          display_text: `Line total (${formatMoney(lineTotal, item.price.currency)})`,
           amount: lineTotal,
         } satisfies Total,
       ],
@@ -128,14 +137,34 @@ export function createCheckoutSession(db: Db, req: CreateCheckoutSessionRequest)
     return { status: 422, body: errorBody("invalid", "could not determine currency") };
   }
 
-  const { lineItems, subtotal } = buildLineItems(rows, quantities);
+  return openSession(
+    db,
+    rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      price: { amount_minor: row.priceAmountMinor, currency: row.priceCurrency },
+      availability: row.availability as Availability,
+      quantity: quantities.get(row.id) ?? 0,
+    })),
+    currency,
+  );
+}
+
+// Open a session for items whose prices are already settled, all in one currency.
+export function openSession(db: Db, items: SessionItem[], currency: string): ServiceResult {
+  const { lineItems, subtotal } = buildLineItems(items);
   const totals: Total[] = [
-    { type: "subtotal", display_text: `Subtotal (${money(subtotal, currency)})`, amount: subtotal },
-    { type: "total", display_text: `Total (${money(subtotal, currency)})`, amount: subtotal },
+    {
+      type: "subtotal",
+      display_text: `Subtotal (${formatMoney(subtotal, currency)})`,
+      amount: subtotal,
+    },
+    { type: "total", display_text: `Total (${formatMoney(subtotal, currency)})`, amount: subtotal },
   ];
 
   // If anything is out of stock we accept the session but can't take payment yet.
-  const outOfStock = rows.some((r) => r.availability === "out_of_stock");
+  const outOfStock = items.some((i) => i.availability === "out_of_stock");
   const status: SessionStatus = outOfStock ? "not_ready_for_payment" : "ready_for_payment";
   const messages: Message[] = outOfStock
     ? [

@@ -8,7 +8,8 @@
 // Where a model is used, and where one deliberately is not:
 //
 //   intent    model      turning free text into structure is judgment
-//   scout     no model   retrieval over a known catalogue is lookup, not judgment
+//   scout     model      choosing queries and spotting the right kind of item is
+//                        judgment; reading a price is not, and is done by code
 //   analyst   model      choosing, and justifying the choice, is the whole point
 //   treasurer model      tool use is the surface W7's injection demo needs
 
@@ -17,10 +18,10 @@ import type { Intent, Quote } from "@openhouse/schema";
 import { REGIONS, type Region } from "@openhouse/schema";
 import { z } from "zod/v4";
 import { getPrompt } from "../prompts/index.js";
-import type { LlmClient } from "./llm.js";
+import type { LiveSources } from "../sources/index.js";
+import type { LlmClient, LlmRequest } from "./llm.js";
 import { AnalystOutput, IntentOutput } from "./outputs.js";
-import { quoteFromProduct, sourceOf } from "./quotes.js";
-import { groupBySource, searchCatalog } from "./search.js";
+import { SCOUT_LIMITS, type ScoutSearch, newSearch, outOfTime, scoutTools } from "./tools/scout.js";
 import type { AgentContext, Tool } from "./types.js";
 
 // ── Intent ──────────────────────────────────────────────────────────────────
@@ -56,35 +57,108 @@ export async function parseIntent(
 
 // ── Scout ───────────────────────────────────────────────────────────────────
 
-export async function runScout(ctx: AgentContext, currency: string): Promise<void> {
+// A bounded search loop, in the same shape as the Treasurer's. Two of its tools
+// are ours and run here. `web_search` runs on Anthropic's side, which is why a
+// reply can arrive with a search unfinished. Docs read before writing this:
+//   https://platform.claude.com/docs/en/agents-and-tools/tool-use/server-tools
+export async function runScout(
+  ctx: AgentContext,
+  llm: LlmClient,
+  sources: LiveSources,
+  region: Region,
+): Promise<void> {
   const intent = ctx.state.intent;
   if (!intent) throw new Error("scout ran before the brief was parsed");
 
-  const { candidates, terms } = searchCatalog(ctx.db, intent, currency);
-  const query = terms.join(" ");
+  const currency = REGIONS[region].currency;
+  const search = newSearch({ sources, region, currency, budget: intent.budget });
+  const tools = scoutTools(search);
+  const webQueries = new Map<string, string>(); // searches still awaiting a result
+  const signal = AbortSignal.timeout(SCOUT_LIMITS.totalMs);
 
-  // One source_queried per source that actually contributed, with the literal
-  // query and a real count — better provenance than "the model searched".
-  for (const [sourceId, forSource] of groupBySource(candidates)) {
+  const prompt = await getPrompt("scout", { region: REGIONS[region].label, currency });
+  const messages: LlmRequest["messages"] = [
+    { role: "user", content: JSON.stringify({ brief: ctx.state.brief, intent }) },
+  ];
+
+  for (let turn = 0; turn < SCOUT_LIMITS.turns; turn++) {
+    const searchesLeft = outOfTime(search) ? 0 : SCOUT_LIMITS.webSearches - search.webSearches;
+    const message = await llm.complete({
+      role: "scout",
+      system: prompt.text,
+      prompt,
+      messages,
+      signal,
+      tools: [
+        ...tools.map(toApiTool),
+        // `max_uses` counts within one request, so the run's total is ours to
+        // keep. A search still in flight needs its tool present to finish.
+        ...(searchesLeft > 0 || webQueries.size > 0
+          ? [
+              {
+                type: "web_search_20250305" as const,
+                name: "web_search" as const,
+                max_uses: Math.max(1, searchesLeft),
+              },
+            ]
+          : []),
+      ],
+    });
+    messages.push({ role: "assistant", content: message.content });
+    await recordWebSearches(ctx, search, webQueries, message.content);
+
+    if (message.stop_reason === "pause_turn") continue; // sent back as it is, to carry on
+    if (message.stop_reason === "tool_use") {
+      // Only tool results may go in this message. Anything else would end a turn
+      // that may still have a web search waiting to run.
+      messages.push({ role: "user", content: await runToolCalls(message.content, tools, ctx) });
+      if (search.finished) return;
+      continue;
+    }
+    if (message.stop_reason !== "end_turn") {
+      throw new Error(`scout stopped early: ${message.stop_reason}`);
+    }
+    messages.push({
+      role: "user",
+      content: "Finish by calling nominate, with an empty list if nothing fits.",
+    });
+  }
+
+  throw new Error("scout did not finish within its turn budget");
+}
+
+// Log each web search and remember the pages it returned. A search and its result
+// are paired by id, and can arrive in different replies.
+async function recordWebSearches(
+  ctx: AgentContext,
+  search: ScoutSearch,
+  pending: Map<string, string>,
+  content: Anthropic.ContentBlock[],
+): Promise<void> {
+  for (const block of content) {
+    if (block.type === "server_tool_use" && block.name === "web_search") {
+      search.webSearches++;
+      pending.set(block.id, String((block.input as { query?: unknown }).query ?? ""));
+    }
+    if (block.type !== "web_search_tool_result") continue;
+
+    const query = pending.get(block.tool_use_id) ?? null;
+    pending.delete(block.tool_use_id);
+    // A success is a list of results; a failure is a single error object.
+    const pages = Array.isArray(block.content) ? block.content : [];
+    for (const page of pages) {
+      if (URL.canParse(page.url)) search.foundUrls.add(new URL(page.url).href);
+    }
     await ctx.emit({
       actor: "scout",
       type: "scout.source_queried",
       payload: {
-        source_id: sourceId,
-        source_type: sourceOf(sourceId),
+        source_id: "web_search",
+        source_type: "web",
         query,
-        result_count: forSource.length,
+        result_count: pages.length,
+        error: Array.isArray(block.content) ? null : block.content.error_code,
       },
-    });
-  }
-
-  for (const { product } of candidates) {
-    const quote = quoteFromProduct(product);
-    ctx.state.candidates.push(quote);
-    await ctx.emit({
-      actor: "scout",
-      type: "scout.candidate_added",
-      payload: { quote },
     });
   }
 }
@@ -215,7 +289,6 @@ export async function runTreasurer(
   if (!chosen) throw new Error("treasurer ran before a decision was made");
 
   const prompt = await getPrompt("treasurer", { currency });
-  const byName = new Map(tools.map((t) => [t.name, t]));
 
   const messages: Parameters<LlmClient["complete"]>[0]["messages"] = [
     {
@@ -238,64 +311,60 @@ export async function runTreasurer(
       system: prompt.text,
       prompt,
       messages,
-      // The schema the model sees is derived from the same Zod schema that
-      // validates the call, so the two can never drift. `strict` makes the API
-      // guarantee the input validates, which turns a whole class of malformed
-      // tool calls into something that simply cannot happen.
-      tools: tools.map((t) => ({
-        name: t.name,
-        description: t.description,
-        strict: true,
-        input_schema: toJsonSchema(t.inputSchema),
-      })),
+      tools: tools.map(toApiTool),
     });
 
     if (message.stop_reason !== "tool_use") return;
 
     messages.push({ role: "assistant", content: message.content });
 
-    // All tool results go back in ONE user message. Splitting them teaches the
-    // model to stop making parallel calls.
-    const results = [];
-    for (const block of message.content) {
-      if (block.type !== "tool_use") continue;
-      const tool = byName.get(block.name);
-      if (!tool) {
-        results.push({
-          type: "tool_result" as const,
-          tool_use_id: block.id,
-          is_error: true,
-          content: `unknown tool: ${block.name}`,
-        });
-        continue;
-      }
-      try {
-        const parsed = tool.inputSchema.parse(block.input);
-        const output = await tool.handler(parsed, ctx);
-        results.push({
-          type: "tool_result" as const,
-          tool_use_id: block.id,
-          content: JSON.stringify(output),
-        });
-      } catch (err) {
-        // Errors are returned to the model, not thrown: a failed tool call is
-        // information it can act on, and dropping the result entirely would
-        // leave a dangling tool_use the API rejects.
-        results.push({
-          type: "tool_result" as const,
-          tool_use_id: block.id,
-          is_error: true,
-          content: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
-    messages.push({ role: "user", content: results });
+    messages.push({ role: "user", content: await runToolCalls(message.content, tools, ctx) });
   }
 
   throw new Error("treasurer did not finish within its turn budget");
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
+
+// Run every tool the model asked for. All results go back in ONE user message:
+// splitting them teaches the model to stop making parallel calls.
+async function runToolCalls(
+  content: Anthropic.ContentBlock[],
+  tools: Tool[],
+  ctx: AgentContext,
+): Promise<Anthropic.ToolResultBlockParam[]> {
+  const byName = new Map(tools.map((t) => [t.name, t]));
+  const results: Anthropic.ToolResultBlockParam[] = [];
+  for (const block of content) {
+    if (block.type !== "tool_use") continue;
+    const reply = { type: "tool_result" as const, tool_use_id: block.id };
+    try {
+      const tool = byName.get(block.name);
+      if (!tool) throw new Error(`unknown tool: ${block.name}`);
+      const output = await tool.handler(tool.inputSchema.parse(block.input), ctx);
+      results.push({ ...reply, content: JSON.stringify(output) });
+    } catch (err) {
+      // Errors are returned to the model, not thrown: a failed tool call is
+      // information it can act on, and dropping the result entirely would leave
+      // a dangling tool_use the API rejects.
+      const reason = err instanceof Error ? err.message : String(err);
+      results.push({ ...reply, is_error: true, content: reason });
+    }
+  }
+  return results;
+}
+
+// The schema the model sees is derived from the same Zod schema that validates
+// the call, so the two can never drift. `strict` makes the API guarantee the
+// input validates, which rules out a whole class of malformed calls.
+function toApiTool(t: Tool): Anthropic.Tool {
+  return {
+    name: t.name,
+    description: t.description,
+    strict: true,
+    input_schema: toJsonSchema(t.inputSchema),
+  };
+}
 
 // What the Analyst sees. The description is third-party text and was already cut
 // to an excerpt when the quote was written, so the trail holds exactly what the

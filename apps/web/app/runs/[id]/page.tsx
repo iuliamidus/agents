@@ -38,7 +38,9 @@ function summarize(event: Event): string {
       return `item: ${i.item}${i.budget ? ` · budget ${money(i.budget)}` : " · no budget stated"}`;
     }
     case "scout.source_queried":
-      return `${event.payload.source_id}: ${event.payload.result_count} hit(s) for “${event.payload.query ?? ""}”`;
+      return event.payload.error
+        ? `${event.payload.source_id}: failed (${event.payload.error})`
+        : `${event.payload.source_id}: ${event.payload.result_count} hit(s) for “${event.payload.query ?? ""}”`;
     case "scout.candidate_added":
       return `${event.payload.quote.title} — ${money(event.payload.quote.price)}`;
     case "analyst.shortlisted":

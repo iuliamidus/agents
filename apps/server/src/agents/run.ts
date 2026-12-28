@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { runs } from "../db/schema.js";
 import type { PaymentHandler } from "../payments/handler.js";
-import { type DiscoveryDeps, runDiscovery } from "./discover.js";
+import type { LiveSources } from "../sources/index.js";
 import { type EventListener, createEmitter } from "./emit.js";
 import type { LlmClient } from "./llm.js";
 import { parseIntent, runAnalyst, runScout, runTreasurer } from "./roles.js";
@@ -19,6 +19,8 @@ export interface RunOptions {
   db: Db;
   llm: LlmClient;
   payments: PaymentHandler;
+  /** Where Scout looks. Live in production, recorded in tests. */
+  sources: LiveSources;
   /** Mints the buyer-side payment token. Defaults to the fake source. */
   tokens?: TokenSource;
   brief: string;
@@ -31,11 +33,6 @@ export interface RunOptions {
    * in this file changes — that is the point of the seam.
    */
   middleware?: ToolMiddleware[];
-  /**
-   * Open-web discovery before Scout. Opt-in: it costs a web search, several page
-   * fetches and tens of seconds, and most runs do not need it.
-   */
-  discovery?: DiscoveryDeps;
 }
 
 export interface RunResult {
@@ -44,7 +41,7 @@ export interface RunResult {
 }
 
 export async function startRun(options: RunOptions): Promise<RunResult> {
-  const { db, llm, payments, brief, region, listener, middleware = [], discovery } = options;
+  const { db, llm, payments, brief, region, listener, middleware = [], sources } = options;
   const tokens = options.tokens ?? new FakeTokenSource();
   const runId = options.runId ?? `run_${crypto.randomUUID()}`;
   const currency = REGIONS[region].currency;
@@ -83,7 +80,7 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
       await ctx.emit({
         actor: "system",
         type: "run.created",
-        // Sandbox is the only ending built so far; `human` arrives with live Scout.
+        // Sandbox is the only ending built so far; `human` is next.
         payload: { brief_text: brief, region, currency, mode: "sandbox" },
       });
 
@@ -93,23 +90,17 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
         .where(eqId(runId))
         .run();
 
-      // Enlarge the catalogue first, if asked. Scout then searches whatever is
-      // there — including anything discovery just added.
-      if (discovery) {
-        await step("discover", () => runDiscovery(ctx, discovery, currency).then(() => undefined));
-      }
+      await step("scout", () => runScout(ctx, llm, sources, region));
 
-      await step("scout", () => runScout(ctx, currency));
-
-      // No candidates is a legitimate outcome, not an error: the catalogue
-      // genuinely had nothing. Recording it as a blocked run with a reason is
+      // No candidates is a legitimate outcome, not an error: Scout looked and
+      // found nothing worth passing on. Recording it as a blocked run with a reason is
       // more useful to a reviewer than a stack trace.
       if (state.candidates.length === 0) {
         await ctx.emit({
           actor: "system",
           type: "run.blocked",
           payload: {
-            reason: `no candidates in the ${currency} catalogue matched the brief`,
+            reason: "scout found nothing that matched the brief",
             blocked_by: "no_suitable_candidate",
             rule: null,
           },
