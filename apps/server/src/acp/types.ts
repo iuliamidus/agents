@@ -40,7 +40,7 @@ const RequestItem = z
 export const CreateCheckoutSessionRequest = z
   .object({
     items: z.array(RequestItem).min(1),
-    // Spec marks currency required; we default it from the catalog product when
+    // Spec marks currency required; we default it from the quoted item when
     // omitted (deviation, logged). Kept optional here so agents can rely on that.
     currency: z.string().length(3).optional(),
     buyer: Buyer.optional(),

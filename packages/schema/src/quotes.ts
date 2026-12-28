@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { Money } from "./primitives";
-import { Availability } from "./products";
+
+// A coarse availability signal, and the subset of ACP's availability_status we
+// model. Richer states (backorder, pre_order) are a deliberate omission.
+export const Availability = z.enum(["in_stock", "low_stock", "out_of_stock"]);
+export type Availability = z.infer<typeof Availability>;
 
 // How a run ends, chosen when it starts. `human` stops at the real store's own
 // checkout link; `sandbox` settles through our ACP merchant in Stripe test mode.

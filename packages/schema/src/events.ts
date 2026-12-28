@@ -11,8 +11,7 @@ import {
   Region,
   RuleVerdict,
 } from "./primitives";
-import { Availability } from "./products";
-import { HttpsUrl, Quote, QuoteSource, RunMode } from "./quotes";
+import { Availability, HttpsUrl, Quote, QuoteSource, RunMode } from "./quotes";
 
 // Every event carries the same envelope: which run it belongs to, its ordinal
 // position in that run's stream, when it happened, and who acted. `type` is the

@@ -1,16 +1,30 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { createEmitter } from "../agents/emit.js";
 import { createApp } from "../app.js";
 import { type Db, createInMemoryDb } from "../db.js";
-import { products } from "../db/schema.js";
-import { seedProducts } from "../db/seed-data.js";
+import { events, checkoutSessions } from "../db/schema.js";
+import { aListing } from "../sources/__fixtures__/listing.js";
 import type { CheckoutSessionWithOrder } from "./types.js";
 
 let db: Db;
 let app: ReturnType<typeof createApp>;
 
-beforeEach(() => {
+beforeEach(async () => {
   db = createInMemoryDb();
-  for (const p of seedProducts) db.insert(products).values(p).run();
+  // The shop has no stock list: what it can sell is what a run was quoted.
+  const run = createEmitter(db, "r1");
+  for (const [quote_id, over] of Object.entries({
+    "demo-kettle": { minor: 3499 },
+    "demo-mug": { minor: 1200 },
+    "demo-teapot": { minor: 2800, availability: "out_of_stock" as const },
+    "dollar-mug": { minor: 1200, currency: "USD" },
+  })) {
+    await run.emit({
+      actor: "scout",
+      type: "scout.candidate_added",
+      payload: { quote: { quote_id, ...aListing(over) } },
+    });
+  }
   app = createApp({ db });
 });
 
@@ -46,7 +60,7 @@ describe("POST /checkout_sessions", () => {
     expect(res.headers.get("API-Version")).toBeTruthy();
   });
 
-  it("rejects an unknown product with 422", async () => {
+  it("rejects an unknown quote with 422", async () => {
     const { res, body } = await createSession([{ id: "nope", quantity: 1 }]);
     expect(res.status).toBe(422);
     expect(body.messages[0]?.code).toBe("not_found");
@@ -57,6 +71,28 @@ describe("POST /checkout_sessions", () => {
     expect(res.status).toBe(201);
     expect(body.status).toBe("not_ready_for_payment");
     expect(body.messages[0]?.code).toBe("out_of_stock");
+  });
+
+  // From the audit: a £12 mug could be relabelled as 12 of any other currency.
+  it("won't let the caller change the currency", async () => {
+    const items = [{ id: "demo-mug", quantity: 1 }];
+    const yen = await app.request("/checkout_sessions", json({ items, currency: "JPY" }));
+    expect(yen.status).toBe(422);
+    const pounds = await app.request("/checkout_sessions", json({ items, currency: "GBP" }));
+    expect(pounds.status).toBe(201);
+  });
+
+  it("refuses a basket in two currencies", async () => {
+    const { res } = await createSession([
+      { id: "demo-mug", quantity: 1 },
+      { id: "dollar-mug", quantity: 1 },
+    ]);
+    expect(res.status).toBe(422);
+  });
+
+  it("won't sell at an old price", async () => {
+    db.update(events).set({ ts: "2026-01-01T00:00:00.000Z" }).run();
+    expect((await createSession([{ id: "demo-mug", quantity: 1 }])).res.status).toBe(422);
   });
 
   it("rejects a malformed body with 400", async () => {
@@ -104,6 +140,16 @@ describe("POST /checkout_sessions/:id/complete", () => {
     await app.request(`/checkout_sessions/${created.id}/complete`, json(spt));
     const res = await app.request(`/checkout_sessions/${created.id}/complete`, json(spt));
     expect(res.status).toBe(409);
+  });
+
+  it("won't take payment for an expired session", async () => {
+    const { body: created } = await createSession([{ id: "demo-mug", quantity: 1 }]);
+    const past = "2026-01-01T00:00:00.000Z";
+    const sessionJson = JSON.stringify({ ...created, expires_at: past });
+    db.update(checkoutSessions).set({ sessionJson, expiresAt: past }).run();
+    const res = await app.request(`/checkout_sessions/${created.id}/complete`, json(spt));
+    expect(res.status).toBe(409);
+    expect((await readBody(res)).messages[0]?.code).toBe("session_expired");
   });
 
   it("422s when the session is not ready for payment", async () => {

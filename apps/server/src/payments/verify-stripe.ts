@@ -19,9 +19,9 @@ import "../preflight.js";
 // Guardian makes at the decision layer, demonstrated one layer down.
 
 import Stripe from "stripe";
+import { openSession } from "../acp/service.js";
 import { createApp } from "../app.js";
 import { createDb } from "../db.js";
-import { products } from "../db/schema.js";
 import { SPT_PREVIEW_API_VERSION, StripePaymentHandler, testKeyProblem } from "./stripe.js";
 
 const key = process.env.STRIPE_SECRET_KEY;
@@ -98,26 +98,33 @@ async function main(): Promise<void> {
   const db = createDb();
   const app = createApp({ db, payments: new StripePaymentHandler(stripe) });
 
-  const product = db.select().from(products).limit(1).get();
-  if (!product) {
-    console.error("Catalog is empty. Run `pnpm --filter @openhouse/server ingest` first.");
-    process.exit(1);
-  }
-  const amount = product.priceAmountMinor;
-  const currency = product.priceCurrency;
-  console.log(`product: ${product.title} — ${amount} ${currency} (${product.id})`);
+  // A made-up item: this checks the payment rail, not where prices come from.
+  const amount = 3499;
+  const currency = "GBP";
+  const openTestSession = () => {
+    const { body } = openSession(
+      db,
+      [
+        {
+          id: "verify-stripe",
+          title: "Test kettle",
+          description: "Not a real product.",
+          price: { amount_minor: amount, currency },
+          availability: "in_stock",
+          quantity: 1,
+        },
+      ],
+      currency,
+    );
+    return body as { id: string; status: string };
+  };
 
   // --- 1 & 2: happy path, SPT ceiling set exactly at the cart total ----------
   const okToken = await mintTestSpt(amount, currency);
   console.log(`minted SPT within budget: ${okToken}`);
 
-  const created = await app.request("/checkout_sessions", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ items: [{ id: product.id, quantity: 1 }] }),
-  });
-  const session = (await created.json()) as { id: string; status: string };
-  console.log(`session ${session.id} → ${created.status} ${session.status}`);
+  const session = openTestSession();
+  console.log(`session ${session.id} → ${session.status}`);
 
   const completed = await app.request(`/checkout_sessions/${session.id}/complete`, {
     method: "POST",
@@ -139,12 +146,7 @@ async function main(): Promise<void> {
   const tightToken = await mintTestSpt(Math.max(1, Math.floor(amount / 2)), currency);
   console.log(`\nminted SPT below cart total: ${tightToken}`);
 
-  const created2 = await app.request("/checkout_sessions", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ items: [{ id: product.id, quantity: 1 }] }),
-  });
-  const session2 = (await created2.json()) as { id: string };
+  const session2 = openTestSession();
 
   const refused = await app.request(`/checkout_sessions/${session2.id}/complete`, {
     method: "POST",

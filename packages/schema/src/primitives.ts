@@ -47,15 +47,6 @@ export function currencyForRegion(region: Region): string {
   return REGIONS[region].currency;
 }
 
-// Where a piece of catalog data came from — carried so both renderers (and any
-// auditor) can trace a candidate back to the exact page it was ingested from.
-export const Provenance = z.object({
-  source_id: z.string(),
-  url: z.string().url().nullable(),
-  fetched_at: z.string().datetime(),
-});
-export type Provenance = z.infer<typeof Provenance>;
-
 // The rails a payment can settle over. `acp` = Stripe ACP checkout,
 // `card` = single-use Stripe Issuing virtual card (W7).
 export const Rail = z.enum(["acp", "card"]);

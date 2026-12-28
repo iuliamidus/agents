@@ -1,6 +1,6 @@
 "use client";
 
-import { REGIONS, type Region } from "@openhouse/schema";
+import { REGIONS, type Region, type RunMode } from "@openhouse/schema";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -24,6 +24,7 @@ export default function RunsPage() {
   const [runs, setRuns] = useState<RunRow[]>([]);
   const [brief, setBrief] = useState("");
   const [region, setRegion] = useState<Region>("uk");
+  const [mode, setMode] = useState<RunMode>("human");
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
 
@@ -42,7 +43,7 @@ export default function RunsPage() {
       const res = await fetch("/api/runs", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ brief, region }),
+        body: JSON.stringify({ brief, region, mode }),
       });
       const body = await res.json();
       if (!res.ok) {
@@ -89,6 +90,15 @@ export default function RunsPage() {
               {REGIONS[r].label} ({REGIONS[r].currency})
             </option>
           ))}
+        </select>
+        <select
+          value={mode}
+          onChange={(e) => setMode(e.target.value as RunMode)}
+          aria-label="How the run ends"
+          className="rounded-md border border-zinc-300 bg-transparent px-3 py-2 text-sm dark:border-zinc-700"
+        >
+          <option value="human">Give me the shop's link</option>
+          <option value="sandbox">Test purchase (no real order)</option>
         </select>
         <button
           type="submit"

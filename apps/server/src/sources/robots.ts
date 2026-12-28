@@ -14,16 +14,6 @@ export const BOT_NAME = "openhousebot";
 // site is failing. RFC 9309 §2.3.1.4: assume everything is disallowed.
 export const DISALLOW_ALL = "User-agent: *\nDisallow: /";
 
-const defaultGetText: TextGetter = async (url) => {
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    return await res.text();
-  } catch {
-    return null;
-  }
-};
-
 interface Rule {
   allow: boolean;
   path: string;
@@ -93,7 +83,7 @@ export function isPathAllowed(rules: Rule[], path: string): boolean {
   return best?.allow ?? true;
 }
 
-export function createRobotsGate(getText: TextGetter = defaultGetText) {
+export function createRobotsGate(getText: TextGetter) {
   // Cache the parsed rules per origin so we fetch robots.txt once per host.
   const cache = new Map<string, Rule[]>();
 

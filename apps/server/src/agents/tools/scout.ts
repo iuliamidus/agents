@@ -138,6 +138,10 @@ export function scoutTools(search: ScoutSearch): Tool[] {
   return [catalog as Tool, readPage as Tool, nominate as Tool];
 }
 
+// Checkout looks quotes up across every run, so ids must not collide. Kept to 16
+// characters because the model has to copy them.
+const newQuoteId = () => `q_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+
 function assertTime(search: ScoutSearch): void {
   if (outOfTime(search)) throw new Error("time is up: nominate from what you have");
 }
@@ -181,7 +185,7 @@ async function look(
   await record(usable.length, null);
 
   const quotes = usable.map((listing): Quote => {
-    const quote = { quote_id: `q_${crypto.randomUUID().slice(0, 8)}`, ...listing };
+    const quote = { quote_id: newQuoteId(), ...listing };
     search.quotes.set(quote.quote_id, quote);
     return quote;
   });

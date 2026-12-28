@@ -9,7 +9,7 @@ import {
 } from "./stripe.js";
 
 // A recording stub for the one Stripe method the handler uses. No key, no
-// network — same discipline as the ingest fetcher seam.
+// network — same discipline as the LiveSources seam.
 function stubClient(respond: (params: Record<string, unknown>) => unknown): {
   client: StripeRawClient;
   calls: Array<{

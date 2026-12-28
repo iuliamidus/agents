@@ -33,8 +33,8 @@ export const tracingEnabled = Boolean(
 );
 
 // Belt and braces against leaking a credential into a trace. Nothing we
-// currently trace carries one, but ingestion inputs are attacker-influenced
-// (we ingest third-party catalogs) and W3 will trace model prompts, so the
+// currently trace carries one, but what Scout reads is attacker-influenced
+// (third-party listings) and W3 will trace model prompts, so the
 // cheap guard goes in before it is needed rather than after an incident.
 const SECRET_PATTERN = /\b(sk_test_|sk_live_|rk_test_|rk_live_|sk-lf-|pk-lf-|spt_)[A-Za-z0-9_-]+/g;
 
@@ -79,7 +79,7 @@ if (tracingEnabled) {
 
 // Call before a short-lived process exits, or spans die with it. Safe to call
 // when tracing is off, and never throws into the caller: a failed trace export
-// must not fail an ingest run.
+// must not fail a run.
 export async function flushTracing(): Promise<void> {
   try {
     await processor?.forceFlush();

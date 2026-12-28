@@ -1,7 +1,7 @@
-import type { Availability, Money } from "@openhouse/schema";
-import { inArray } from "drizzle-orm";
+import { type Availability, type Money, type Quote, Quote as QuoteSchema } from "@openhouse/schema";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
-import { checkoutSessions, products } from "../db/schema.js";
+import { events, checkoutSessions } from "../db/schema.js";
 import type { PaymentHandler } from "../payments/handler.js";
 import {
   API_VERSION,
@@ -39,8 +39,7 @@ function formatMoney(amount: number, currency: string): string {
 }
 
 // Something with a known price that can go in a session. Where the price came from
-// is the caller's business: a run passes the quote that was decided on, and the
-// HTTP endpoint looks items up in our own catalogue.
+// is settled before this point.
 export interface SessionItem {
   id: string;
   title: string;
@@ -110,45 +109,57 @@ function load(db: Db, id: string): { session: CheckoutSession; order: Order | nu
   return { session, order };
 }
 
+// How long after it was recorded a quote can still be checked out.
+const QUOTE_TTL_MS = 30 * 60 * 1000;
+
+// The merchant keeps no catalogue. An item id is a `quote_id`, and its price is
+// whatever the event log says that quote was: one record, which agents and the
+// checkout both read and neither can change.
+function findQuote(db: Db, quoteId: string): Quote | null {
+  const row = db
+    .select()
+    .from(events)
+    .where(
+      and(
+        eq(events.type, "scout.candidate_added"),
+        sql`json_extract(${events.payloadJson}, '$.quote.quote_id') = ${quoteId}`,
+      ),
+    )
+    .get();
+  if (!row || Date.now() - Date.parse(row.ts) > QUOTE_TTL_MS) return null;
+  const parsed = QuoteSchema.safeParse(JSON.parse(row.payloadJson).quote);
+  return parsed.success ? parsed.data : null;
+}
+
 export function createCheckoutSession(db: Db, req: CreateCheckoutSessionRequest): ServiceResult {
   const quantities = new Map<string, number>();
   for (const item of req.items) {
     quantities.set(item.id, (quantities.get(item.id) ?? 0) + item.quantity);
   }
-  const ids = [...quantities.keys()];
-  const rows = db.select().from(products).where(inArray(products.id, ids)).all();
 
-  // Every requested id must exist in the catalog.
-  const missing = ids.filter((id) => !rows.some((r) => r.id === id));
+  const items: SessionItem[] = [];
+  const missing: string[] = [];
+  for (const [id, quantity] of quantities) {
+    const quote = findQuote(db, id);
+    if (quote) items.push({ ...quote, id, quantity });
+    else missing.push(id);
+  }
   if (missing.length > 0) {
     return {
       status: 422,
-      body: errorBody("not_found", `unknown product(s): ${missing.join(", ")}`),
+      body: errorBody("not_found", `unknown or out-of-date quote(s): ${missing.join(", ")}`),
     };
   }
 
-  // We only settle in one currency per session. Reject mixed-currency carts.
-  const currencies = new Set(rows.map((r) => r.priceCurrency));
-  if (currencies.size > 1) {
-    return { status: 422, body: errorBody("unsupported", "items span multiple currencies") };
+  // One currency per session, and it is the quotes'. A caller may state it, but
+  // not change it: 42.00 GBP must never become 42.00 of something else.
+  const currencies = new Set(items.map((i) => i.price.currency));
+  if (req.currency) currencies.add(req.currency.toUpperCase());
+  const [currency, other] = currencies;
+  if (!currency || other) {
+    return { status: 422, body: errorBody("unsupported", "the currencies don't match") };
   }
-  const currency = req.currency ?? rows[0]?.priceCurrency;
-  if (!currency) {
-    return { status: 422, body: errorBody("invalid", "could not determine currency") };
-  }
-
-  return openSession(
-    db,
-    rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      description: row.description,
-      price: { amount_minor: row.priceAmountMinor, currency: row.priceCurrency },
-      availability: row.availability as Availability,
-      quantity: quantities.get(row.id) ?? 0,
-    })),
-    currency,
-  );
+  return openSession(db, items, currency);
 }
 
 // Open a session for items whose prices are already settled, all in one currency.
