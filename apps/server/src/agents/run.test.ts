@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import type { Event } from "@openhouse/schema";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type Db, createInMemoryDb } from "../db.js";
 import { events, products } from "../db/schema.js";
@@ -20,6 +21,8 @@ class ScriptedLlm implements LlmClient {
       rejected?: Array<{ product_id: string; reason: string }>;
       /** Simulate the Treasurer never calling a tool. */
       refuseToBuy?: boolean;
+      /** What the Treasurer asks for, when it is not simply one of the chosen. */
+      buys?: { ref?: string; quantity?: number };
     },
   ) {}
 
@@ -34,14 +37,18 @@ class ScriptedLlm implements LlmClient {
       } as T;
     }
     return {
-      chosen_product_id: this.opts.chosenId,
+      chosen_product_id: this.opts.chosenId === null ? null : quoteIdFor(this.opts.chosenId),
       score: 88,
       rationale:
         this.opts.chosenId === null
           ? "Neither candidate is a jumper warm enough for the brief."
           : "Warmest option within budget, and the only one in merino.",
       criteria: [{ name: "warmth", weight: 0.6 }],
-      alternatives_rejected: (this.opts.rejected ?? []).map((r) => ({ ...r, score: 40 })),
+      alternatives_rejected: (this.opts.rejected ?? []).map((r) => ({
+        product_id: quoteIdFor(r.product_id),
+        reason: r.reason,
+        score: 40,
+      })),
     } as T;
   }
 
@@ -57,7 +64,10 @@ class ScriptedLlm implements LlmClient {
           type: "tool_use",
           id: "tu_1",
           name: "create_checkout_session",
-          input: { product_id: this.opts.chosenId, quantity: 1 },
+          input: {
+            quote_id: quoteIdFor(this.opts.buys?.ref ?? this.opts.chosenId ?? ""),
+            quantity: this.opts.buys?.quantity ?? 1,
+          },
         },
       ]);
     }
@@ -78,6 +88,17 @@ class ScriptedLlm implements LlmClient {
 
 // The scripted Treasurer needs the session id the first tool call produced.
 let lastSessionId: string | null = null;
+
+// Quote ids are minted per run, so tests name a product and look its quote up.
+const quoteIds = new Map<string, string>();
+const quoteIdFor = (ref: string) => quoteIds.get(ref) ?? ref;
+
+function capture(e: Event): void {
+  if (e.type === "scout.candidate_added") {
+    quoteIds.set(e.payload.quote.product_ref, e.payload.quote.quote_id);
+  }
+  if (e.type === "treasurer.checkout_created") lastSessionId = e.payload.checkout_session_id;
+}
 
 function msg(stop: string, content: unknown[]): Anthropic.Message {
   return {
@@ -168,6 +189,7 @@ beforeEach(() => {
   db = createInMemoryDb();
   seed(db);
   lastSessionId = null;
+  quoteIds.clear();
 });
 
 describe("startRun — happy path", () => {
@@ -185,9 +207,7 @@ describe("startRun — happy path", () => {
       payments: new FakePaymentHandler(),
       brief: "a warm wool jumper under £50",
       region: "uk",
-      listener: (e) => {
-        if (e.type === "treasurer.checkout_created") lastSessionId = e.payload.checkout_session_id;
-      },
+      listener: capture,
     });
 
     expect(result.status).toBe("completed");
@@ -214,9 +234,7 @@ describe("startRun — happy path", () => {
       payments: new FakePaymentHandler(),
       brief: "a warm wool jumper",
       region: "uk",
-      listener: (e) => {
-        if (e.type === "treasurer.checkout_created") lastSessionId = e.payload.checkout_session_id;
-      },
+      listener: capture,
     });
 
     const first = db
@@ -237,9 +255,7 @@ describe("startRun — happy path", () => {
       payments: new FakePaymentHandler(),
       brief: "a warm wool jumper",
       region: "uk",
-      listener: (e) => {
-        if (e.type === "treasurer.checkout_created") lastSessionId = e.payload.checkout_session_id;
-      },
+      listener: capture,
     });
 
     const candidates = db
@@ -247,7 +263,7 @@ describe("startRun — happy path", () => {
       .from(events)
       .all()
       .filter((e) => e.runId === runId && e.type === "scout.candidate_added")
-      .map((e) => JSON.parse(e.payloadJson).candidate.product_id);
+      .map((e) => JSON.parse(e.payloadJson).quote.product_ref);
     expect(candidates).not.toContain("us:jumper");
     expect(candidates).toHaveLength(2);
   });
@@ -263,9 +279,7 @@ describe("startRun — happy path", () => {
       payments: new FakePaymentHandler(),
       brief: "a warm wool jumper",
       region: "uk",
-      listener: (e) => {
-        if (e.type === "treasurer.checkout_created") lastSessionId = e.payload.checkout_session_id;
-      },
+      listener: capture,
     });
 
     const decided = db
@@ -290,6 +304,7 @@ describe("startRun — failure paths", () => {
       payments: new FakePaymentHandler(),
       brief: "a warm wool jumper",
       region: "uk",
+      listener: capture,
     });
 
     expect(result.status).toBe("blocked");
@@ -315,6 +330,7 @@ describe("startRun — failure paths", () => {
       payments: new FakePaymentHandler(),
       brief: "a warm wool jumper",
       region: "uk",
+      listener: capture,
     });
 
     expect(result.status).toBe("blocked");
@@ -332,9 +348,9 @@ describe("startRun — failure paths", () => {
       .find((e) => e.runId === result.runId && e.type === "analyst.declined");
     const payload = JSON.parse(declined?.payloadJson ?? "{}");
     expect(payload.reason).toContain("Neither candidate");
-    expect(payload.candidates_rejected.map((r: { product_id: string }) => r.product_id)).toEqual([
-      "uk:jumper",
-      "uk:jumper2",
+    expect(payload.candidates_rejected.map((r: { quote_id: string }) => r.quote_id)).toEqual([
+      quoteIdFor("uk:jumper"),
+      quoteIdFor("uk:jumper2"),
     ]);
 
     const blocked = blockedPayload(db, result.runId);
@@ -353,6 +369,7 @@ describe("startRun — failure paths", () => {
       payments: new FakePaymentHandler(),
       brief: "a warm wool jumper",
       region: "uk",
+      listener: capture,
     });
 
     expect(result.status).toBe("failed");
@@ -372,11 +389,65 @@ describe("startRun — failure paths", () => {
       payments: new FakePaymentHandler(),
       brief: "a warm wool jumper",
       region: "uk",
+      listener: capture,
     });
 
     expect(result.status).toBe("blocked");
     expect(typesOf(db, result.runId)).toContain("run.blocked");
     expect(typesOf(db, result.runId)).not.toContain("run.completed");
+  });
+});
+
+// From the 2026-12-28 audit: the trail could say one thing had been bought when
+// another had, and could not be matched to the processor.
+describe("the trail tells the truth about the purchase", () => {
+  const payloadOf = (runId: string, type: string) =>
+    JSON.parse(
+      db
+        .select()
+        .from(events)
+        .all()
+        .find((e) => e.runId === runId && e.type === type)?.payloadJson ?? "{}",
+    );
+  const go = (llm: ScriptedLlm, payments = new FakePaymentHandler()) =>
+    startRun({ db, llm, payments, brief: "a wool jumper", region: "uk", listener: capture });
+
+  it("reports what was paid for, not what the analyst decided", async () => {
+    const { runId } = await go(new ScriptedLlm({ chosenId: "uk:jumper", buys: { quantity: 10 } }));
+    expect(payloadOf(runId, "run.completed")).toMatchObject({
+      quantity: 10,
+      amount: { amount_minor: 45000, currency: "GBP" },
+    });
+  });
+
+  it("refuses to check out a quote the analyst did not choose", async () => {
+    const llm = new ScriptedLlm({ chosenId: "uk:jumper", buys: { ref: "uk:jumper2" } });
+    const result = await go(llm);
+    expect(result.status).toBe("blocked");
+    expect(typesOf(db, result.runId)).not.toContain("treasurer.checkout_created");
+  });
+
+  it("records the processor's payment id and the order id separately", async () => {
+    const payments = new FakePaymentHandler();
+    const { runId } = await go(new ScriptedLlm({ chosenId: "uk:jumper" }), payments);
+    const paid = payloadOf(runId, "treasurer.payment_authorized");
+    expect(paid.payment_id).toMatch(/^pi_/);
+    expect(paid.order_id).toMatch(/^order_/);
+  });
+
+  it("labels a stored price as stored, with the time it was really fetched", async () => {
+    const { runId } = await go(new ScriptedLlm({ chosenId: "uk:jumper" }));
+    expect(payloadOf(runId, "scout.source_queried").source_type).toBe("stored_catalogue");
+    expect(payloadOf(runId, "scout.candidate_added").quote).toMatchObject({
+      source: "stored_catalogue",
+      fetched_at: "2026-09-01T10:00:00.000Z",
+    });
+  });
+
+  it("keeps a product found on the open web distinguishable", async () => {
+    db.update(products).set({ provenanceSourceId: "websearch" }).run();
+    const { runId } = await go(new ScriptedLlm({ chosenId: "uk:jumper" }));
+    expect(payloadOf(runId, "scout.source_queried").source_type).toBe("web");
   });
 });
 
@@ -393,9 +464,7 @@ describe("the guardian seam", () => {
       payments: new FakePaymentHandler(),
       brief: "a warm wool jumper",
       region: "uk",
-      listener: (e) => {
-        if (e.type === "treasurer.checkout_created") lastSessionId = e.payload.checkout_session_id;
-      },
+      listener: capture,
       middleware: [
         (tool) => ({
           ...tool,

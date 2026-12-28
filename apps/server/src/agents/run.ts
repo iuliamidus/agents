@@ -69,8 +69,8 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
     candidates: [],
     chosen: null,
     declineReason: null,
-    checkoutSessionId: null,
-    paymentId: null,
+    checkout: null,
+    purchase: null,
   };
   const ctx: AgentContext = { db, state, emit: emitter.emit };
 
@@ -83,7 +83,8 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
       await ctx.emit({
         actor: "system",
         type: "run.created",
-        payload: { brief_text: brief, region, currency },
+        // Sandbox is the only ending built so far; `human` arrives with live Scout.
+        payload: { brief_text: brief, region, currency, mode: "sandbox" },
       });
 
       await step("parse-intent", () => parseIntent(ctx, llm, region));
@@ -142,8 +143,10 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
         ),
       );
 
-      const chosen = state.chosen;
-      if (!state.paymentId || !chosen) {
+      // What was paid for, not what the Analyst chose. If those ever differ, the
+      // last line of the trail has to be the one that is true.
+      const purchase = state.purchase;
+      if (!purchase) {
         await ctx.emit({
           actor: "system",
           type: "run.blocked",
@@ -159,9 +162,14 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
       await ctx.emit({
         actor: "system",
         type: "run.completed",
-        payload: { outcome: "purchased", product_id: chosen.id, amount: chosen.price },
+        payload: {
+          outcome: "purchased",
+          quote_id: purchase.quoteId,
+          quantity: purchase.quantity,
+          amount: purchase.amount,
+        },
       });
-      root.update({ output: { product_id: chosen.id, amount: chosen.price } });
+      root.update({ output: purchase });
       return finish(db, runId, root, "completed");
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);

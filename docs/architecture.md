@@ -49,7 +49,7 @@ apps/
       db.ts          db connection, migrations, in-memory test db
   web/               Next.js: /runs list, /runs/[id] live event log (console + house planned)
 packages/
-  schema/            Zod: event model (15 types), product model, shared value objects
+  schema/            Zod: event model (17 types), product and quote models, shared value objects
   guardian/          the OSS policy + audit gateway (planned W4, TDD)
 docs/                brief, playbook, plan, architecture, design, decisions
 ```
@@ -128,10 +128,10 @@ type that crosses an arrow inside the server, and every event on the stream.
 Agents never message each other. The orchestrator (`agents/run.ts`) calls them
 in order, and each reads what the previous one left behind.
 
-**Today.** `RunState`, a plain object in server memory, carries whole products
-with their prices from Scout to the Analyst. The Analyst returns a product id
-and our code looks the price up. The Treasurer is shown the price, but checkout
-reads it again from the `products` table. Events are written alongside.
+**Today.** Scout turns stored products into quotes, and the Analyst and
+Treasurer pass a `quote_id`. Two gaps remain: `RunState` still lives only in
+server memory, with events written alongside, and checkout still reads the
+price from the `products` table.
 
 **Target (W3b).** Three rules:
 
@@ -172,7 +172,7 @@ What exists today (end of W3). See `docs/plan.md` for the schedule.
 
 | Component | Status | Where |
 |---|---|---|
-| Event schema (15 lifecycle events) | ✅ built; quotes and endings added in W3b | `packages/schema` |
+| Event schema (17 lifecycle events, `Quote`, run mode) | ✅ built | `packages/schema` |
 | Agent pipeline (Intent → Scout → Analyst → Treasurer) | ✅ built, live end to end; Scout searches the local catalogue | `apps/server/src/agents` |
 | Analyst decline path | ✅ built, verified live | `apps/server/src/agents` |
 | ACP merchant endpoints (create/get/complete/cancel) | ✅ built (documented subset); priced from the catalogue until W3b | `apps/server/src/acp` |
@@ -182,7 +182,8 @@ What exists today (end of W3). See `docs/plan.md` for the schedule.
 | Plain live event log (web) | ✅ built | `apps/web/app/runs` |
 | Stored catalogue + ingestion (JSON-LD, Shopify `products.json`) | ♻️ built; removed in W3b | `apps/server/src/ingest`, `src/db` |
 | Opt-in web discovery (`web_search` + JSON-LD) | ♻️ built; becomes a Scout tool in W3b | `apps/server/src/agents/discover.ts` |
-| Live Scout, `Quote`, two endings | ⬜ W3b (next) | `packages/schema`, `apps/server/src/agents` |
+| Quotes passed by id | ✅ built, from stored products until Scout is live | `apps/server/src/agents/quotes.ts` |
+| Live Scout, `human` ending | ⬜ W3b (next) | `packages/schema`, `apps/server/src/agents` |
 | Guardian gateway (7 checks + audit) | ⬜ W4 | `packages/guardian` |
 | Console renderer | ⬜ W5 | `apps/web` |
 | House renderer (PixiJS) | ⬜ W6 | `apps/web` |
@@ -207,7 +208,8 @@ source of truth, never two implementations that can diverge.
 
 Every event shares the envelope `{ run_id, seq, ts, actor, type, payload }` and
 is validated against `packages/schema` before it reaches the stream, the DB, or
-either renderer. Items marked **new** or **changed** arrive in W3b or W4.
+either renderer. Items marked **new** or **changed** came with W3b's
+schema. Nothing emits the Guardian or `human` ones yet.
 
 1. `run.created` (system) — the brief, region and currency. **Changed:** plus `mode` (`human` or `sandbox`).
 2. `brief.parsed` (system) — free text → structured `Intent`.

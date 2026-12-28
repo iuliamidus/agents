@@ -48,8 +48,13 @@ function subscribe(runId: string, fn: Subscriber): () => void {
 
 // Read a run's persisted events in order. `seq` is the ordinal, so ordering never
 // depends on timestamps.
-function loadEvents(db: Db, runId: string): Event[] {
-  return db
+//
+// A stored event that no longer validates means the schema moved under an old
+// run. It is skipped, because a partly readable trail beats an unreadable one,
+// but it is counted: a trail with a hole in it must not look complete.
+function loadEvents(db: Db, runId: string): { events: Event[]; unreadable: number } {
+  let unreadable = 0;
+  const readable = db
     .select()
     .from(events)
     .where(eq(events.runId, runId))
@@ -64,11 +69,14 @@ function loadEvents(db: Db, runId: string): Event[] {
         type: row.type,
         payload: JSON.parse(row.payloadJson),
       });
-      // A stored event that no longer validates means the schema moved under an
-      // old run. Skip it rather than failing the whole read: a partially
-      // readable trail beats an unreadable one.
-      return result.ok ? [result.event] : [];
+      if (result.ok) return [result.event];
+      unreadable++;
+      return [];
     });
+  if (unreadable > 0) {
+    console.warn(`run ${runId}: ${unreadable} stored event(s) no longer match the schema`);
+  }
+  return { events: readable, unreadable };
 }
 
 export function createRunRoutes(
@@ -128,7 +136,8 @@ export function createRunRoutes(
     const id = c.req.param("id");
     const run = db.select().from(runs).where(eq(runs.id, id)).get();
     if (!run) return c.json({ error: "not found" }, 404);
-    return c.json({ run, events: loadEvents(db, id) });
+    const { events, unreadable } = loadEvents(db, id);
+    return c.json({ run, events, unreadable_events: unreadable });
   });
 
   app.get("/runs/:id/events", (c) => {
@@ -138,7 +147,7 @@ export function createRunRoutes(
       // connects late still sees the whole run. Both renderers depend on this:
       // a trail you can only watch live is not a trail.
       const seen = new Set<number>();
-      for (const event of loadEvents(db, id)) {
+      for (const event of loadEvents(db, id).events) {
         seen.add(event.seq);
         await stream.writeSSE({ event: event.type, data: JSON.stringify(event) });
       }

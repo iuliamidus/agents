@@ -13,12 +13,13 @@
 //   treasurer model      tool use is the surface W7's injection demo needs
 
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Intent, Product } from "@openhouse/schema";
+import type { Intent, Quote } from "@openhouse/schema";
 import { REGIONS, type Region } from "@openhouse/schema";
 import { z } from "zod/v4";
 import { getPrompt } from "../prompts/index.js";
 import type { LlmClient } from "./llm.js";
 import { AnalystOutput, IntentOutput } from "./outputs.js";
+import { quoteFromProduct, sourceOf } from "./quotes.js";
 import { groupBySource, searchCatalog } from "./search.js";
 import type { AgentContext, Tool } from "./types.js";
 
@@ -70,7 +71,7 @@ export async function runScout(ctx: AgentContext, currency: string): Promise<voi
       type: "scout.source_queried",
       payload: {
         source_id: sourceId,
-        source_type: "shopify",
+        source_type: sourceOf(sourceId),
         query,
         result_count: forSource.length,
       },
@@ -78,11 +79,12 @@ export async function runScout(ctx: AgentContext, currency: string): Promise<voi
   }
 
   for (const { product } of candidates) {
-    ctx.state.candidates.push(product);
+    const quote = quoteFromProduct(product);
+    ctx.state.candidates.push(quote);
     await ctx.emit({
       actor: "scout",
       type: "scout.candidate_added",
-      payload: { candidate: toProductRef(product) },
+      payload: { quote },
     });
   }
 }
@@ -116,16 +118,24 @@ export async function runAnalyst(
     ],
   });
 
-  const byId = new Map(candidates.map((c) => [c.id, c]));
+  const byId = new Map(candidates.map((c) => [c.quote_id, c]));
   // Rejections of things that were actually offered. Silently dropping one the
   // model invented is right: the record should not contain products nobody saw.
   const rejected = out.alternatives_rejected.flatMap((alt) => {
     const p = byId.get(alt.product_id);
     return p
-      ? [{ product_id: p.id, title: p.title, price: p.price, score: alt.score, reason: alt.reason }]
+      ? [
+          {
+            quote_id: p.quote_id,
+            title: p.title,
+            price: p.price,
+            score: alt.score,
+            reason: alt.reason,
+          },
+        ]
       : [];
   });
-  const rejectedScore = new Map(rejected.map((r) => [r.product_id, r.score ?? 0]));
+  const rejectedScore = new Map(rejected.map((r) => [r.quote_id, r.score ?? 0]));
 
   // Declining is a decision, not a failure: the Analyst looked and found nothing
   // worth buying. The run ends there, blocked with the Analyst's own reason.
@@ -136,9 +146,9 @@ export async function runAnalyst(
       payload: {
         criteria: out.criteria,
         shortlisted: candidates.map((c) => ({
-          product_id: c.id,
+          quote_id: c.quote_id,
           title: c.title,
-          score: rejectedScore.get(c.id) ?? 0,
+          score: rejectedScore.get(c.quote_id) ?? 0,
         })),
       },
     });
@@ -165,9 +175,9 @@ export async function runAnalyst(
     payload: {
       criteria: out.criteria,
       shortlisted: candidates.map((c) => ({
-        product_id: c.id,
+        quote_id: c.quote_id,
         title: c.title,
-        score: c.id === chosen.id ? out.score : (rejectedScore.get(c.id) ?? 0),
+        score: c.quote_id === chosen.quote_id ? out.score : (rejectedScore.get(c.quote_id) ?? 0),
       })),
     },
   });
@@ -177,11 +187,11 @@ export async function runAnalyst(
     type: "analyst.decided",
     payload: {
       chosen: {
-        product_id: chosen.id,
+        quote_id: chosen.quote_id,
         title: chosen.title,
         price: chosen.price,
         merchant: chosen.merchant,
-        url: chosen.provenance.url,
+        url: chosen.product_url,
         score: out.score,
       },
       rationale: out.rationale,
@@ -211,7 +221,7 @@ export async function runTreasurer(
     {
       role: "user",
       content: `Buy this, quantity 1:\n${JSON.stringify({
-        product_id: chosen.id,
+        quote_id: chosen.quote_id,
         title: chosen.title,
         price: chosen.price,
         merchant: chosen.merchant,
@@ -287,30 +297,18 @@ export async function runTreasurer(
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
-function toProductRef(p: Product) {
+// What the Analyst sees. The description is third-party text and was already cut
+// to an excerpt when the quote was written, so the trail holds exactly what the
+// model read.
+function forModel(q: Quote) {
   return {
-    product_id: p.id,
-    title: p.title,
-    price: p.price,
-    merchant: p.merchant,
-    url: p.provenance.url,
-    provenance: p.provenance,
-  };
-}
-
-// What the Analyst sees. Descriptions are truncated because they are third-party
-// text, they dominate the context window, and the useful signal is in the first
-// couple of sentences. Provenance is included so the model can weigh merchant.
-function forModel(p: Product) {
-  return {
-    id: p.id,
-    title: p.title,
-    description: p.description.slice(0, 600),
-    price_minor: p.price.amount_minor,
-    merchant: p.merchant,
-    category: p.category,
-    tags: p.tags.slice(0, 8),
-    availability: p.availability,
+    id: q.quote_id,
+    title: q.title,
+    description: q.description,
+    price_minor: q.price.amount_minor,
+    merchant: q.merchant,
+    category: q.category,
+    availability: q.availability,
   };
 }
 

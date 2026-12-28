@@ -91,7 +91,7 @@ Every event shares one **envelope** and is discriminated by `type`:
 - `actor` is pinned per event type with `z.literal` (e.g. `guardian.evaluated`
   must have `actor: "guardian"`), so a mislabeled event fails validation.
 
-The 15 lifecycle events are defined once and exposed **two ways**:
+The 17 lifecycle events are defined once and exposed **two ways**:
 
 - `eventSchemas` — a `Record<type, ZodSchema>` registry. `validateEvent(input)`
   dispatches on `input.type` through this map. Used at every app edge (agent
@@ -371,7 +371,9 @@ reasoned rejections → checkout → a real Stripe test-mode SPT and PaymentInte
 
 ## 9. Live discovery (planned, W3b)
 
-Replaces catalogue ingestion. Nothing in this section is built yet. Today
+Replaces catalogue ingestion. **Built so far:** the schema (`Quote`, run mode, the
+new events) and passing quotes by id. Live search and the `human` ending are not;
+until then quotes are made from stored products and labelled `stored_catalogue`. Today
 `ingest/` fills a `products` table from `sources.yaml` through JSON-LD and
 Shopify `products.json` adapters, and an opt-in `discover` step adds web finds.
 
@@ -485,10 +487,6 @@ feeds the Analyst the same recorded quotes twice.
 - **Category rules** — catalogue results carry no category field, so the
   Guardian's category rule needs another basis: a category filter on the search,
   or a classification that is recorded as ours.
-- **Old runs** — `loadEvents` silently skips stored events that no longer match
-  the schema, so changing event shapes would quietly empty past runs. Decide
-  between versioning events and resetting local data, and make a skipped event
-  visible either way.
 - **Who counts as human** — approvals need a credential agents never hold, yet
   the project has no user accounts by design.
 - **Final total** — in `human` mode shipping and tax are set at the store, after
@@ -504,15 +502,19 @@ Settled by W3b: *intent reproducibility*. Comparisons replay recorded quotes
 
 ## 12. Known defects (audit of 2026-12-28)
 
-To fix in W3b, unless noted. Each should get a test first.
+To fix in W3b, unless noted. Each should get a test first. Items 1–3 were fixed
+with the schema change.
 
-1. **The trail can record the wrong purchase.** The Treasurer's tool accepts any
-   product and quantity, and `run.completed` reports the Analyst's choice and
+1. ✅ **The trail could record the wrong purchase.** The Treasurer's tool accepted any
+   product and quantity, and `run.completed` reported the Analyst's choice and
    price rather than what was charged. Reproduced with the fake handler: ten of
-   a different item for £400 against a £50 decision.
-2. **`payment_id` holds our order id.** The processor's id is discarded in
-   `acp/service.ts`, so a run can't be reconciled with Stripe.
-3. **Scout reports every source as `shopify`** (`agents/roles.ts`).
+   a different item for £400 against a £50 decision. Now the tool refuses any quote
+   but the chosen one, and the trail reports what was paid for. An inflated
+   *quantity* still goes through on the fake handler: refusing it is the
+   Guardian's job (W4).
+2. ✅ **`payment_id` held our order id.** The processor's id was discarded in
+   `acp/service.ts`, so a run couldn't be reconciled with Stripe.
+3. ✅ **Scout reported every source as `shopify`** (`agents/roles.ts`).
 4. **Checkout accepts bad sessions:** an expired session can still be paid, and
    the caller's `currency` overrides the item's own.
 5. **robots.txt rules are missed** when user agents are grouped, when a rule

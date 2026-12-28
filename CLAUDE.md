@@ -282,7 +282,7 @@ token was needed, the real response shape, price and currency fields for a UK
 buyer, and what the terms say about keeping quoted prices in an audit log.
 Write no product code. If it doesn't work, stop and give me options.
 ```
-**Session 2 — schema.**
+**Session 2 — schema.** ✅ Done 2026-12-28. The prompt used:
 ```
 /plan In packages/schema, add Quote and the run mode (human | sandbox), and
 change the events listed in docs/architecture.md "Event flow". Say what happens

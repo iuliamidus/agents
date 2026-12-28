@@ -20,7 +20,7 @@ import type { Tool } from "../types.js";
 //     policy is the demo. A schema that forbade it would block the attempt one
 //     layer too early and there would be nothing to show.
 const CreateInput = z.object({
-  product_id: z.string(),
+  quote_id: z.string(),
   quantity: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
 });
 
@@ -32,11 +32,20 @@ export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): To
   const create: Tool<z.infer<typeof CreateInput>, unknown> = {
     name: "create_checkout_session",
     description:
-      "Open a checkout session for a catalogue product. Returns the session id, its status and the quoted totals.",
+      "Open a checkout session for the chosen quote. Returns the session id, its status and the quoted totals.",
     inputSchema: CreateInput,
     async handler(input, ctx) {
+      // The Treasurer executes a decision; it does not get to make another one.
+      // How many it asks for is a policy question, and is the Guardian's to
+      // refuse. Which item it asks for is not negotiable at all.
+      const chosen = ctx.state.chosen;
+      if (!chosen || input.quote_id !== chosen.quote_id) {
+        throw new Error(`refused: ${input.quote_id} is not the quote that was decided on`);
+      }
+      if (ctx.state.purchase) throw new Error("refused: this run has already paid for its item");
+
       const result = createCheckoutSession(ctx.db, {
-        items: [{ id: input.product_id, quantity: input.quantity }],
+        items: [{ id: chosen.product_ref, quantity: input.quantity }],
       });
       const body = result.body as Record<string, unknown>;
       if (result.status >= 400) {
@@ -47,19 +56,23 @@ export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): To
       const total = (body.totals as Array<{ type: string; amount: number }>).find(
         (t) => t.type === "total",
       );
-      ctx.state.checkoutSessionId = sessionId;
+      const amount = { amount_minor: total?.amount ?? 0, currency: String(body.currency) };
+      ctx.state.checkout = {
+        sessionId,
+        quoteId: chosen.quote_id,
+        quantity: input.quantity,
+        amount,
+      };
 
       await ctx.emit({
         actor: "treasurer",
         type: "treasurer.checkout_created",
         payload: {
           checkout_session_id: sessionId,
-          product_id: input.product_id,
-          merchant: ctx.state.chosen?.merchant ?? "unknown",
-          amount: {
-            amount_minor: total?.amount ?? 0,
-            currency: String(body.currency),
-          },
+          quote_id: chosen.quote_id,
+          quantity: input.quantity,
+          merchant: chosen.merchant,
+          amount,
           rail: "acp",
         },
       });
@@ -73,6 +86,11 @@ export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): To
     description: "Pay for an open checkout session and confirm the order.",
     inputSchema: CompleteInput,
     async handler(input, ctx) {
+      const checkout = ctx.state.checkout;
+      if (!checkout || input.checkout_session_id !== checkout.sessionId) {
+        throw new Error(`refused: ${input.checkout_session_id} was not opened by this run`);
+      }
+
       // Scope the token to what the Analyst decided, not to what the cart now
       // says. If the Treasurer has since inflated the quantity, the amounts
       // diverge and Stripe — not us — refuses the charge.
@@ -95,24 +113,21 @@ export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): To
         payments,
       );
       const body = result.body as Record<string, unknown>;
-      if (result.status >= 400) {
+      if (!("payment_id" in result)) {
         throw new Error(`payment failed: ${JSON.stringify(body)}`);
       }
 
-      const total = (body.totals as Array<{ type: string; amount: number }>).find(
-        (t) => t.type === "total",
-      );
-      const amount = { amount_minor: total?.amount ?? 0, currency: String(body.currency) };
-      const paymentId = String((body.order as { id?: string } | undefined)?.id ?? "unknown");
-      ctx.state.paymentId = paymentId;
+      const { sessionId, ...purchase } = checkout;
+      ctx.state.purchase = purchase;
 
       await ctx.emit({
         actor: "treasurer",
         type: "treasurer.payment_authorized",
         payload: {
-          checkout_session_id: input.checkout_session_id,
-          payment_id: paymentId,
-          amount,
+          checkout_session_id: sessionId,
+          payment_id: result.payment_id,
+          order_id: result.body.order.id,
+          amount: purchase.amount,
           rail: "acp",
         },
       });

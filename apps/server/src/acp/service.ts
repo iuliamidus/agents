@@ -22,6 +22,11 @@ export type ServiceResult =
   | { status: number; body: CheckoutSession | CheckoutSessionWithOrder }
   | { status: number; body: { messages: Message[] } };
 
+// A completed payment also reports the processor's own reference. It sits beside
+// the body because ACP's wire format has no field for it, yet without it an order
+// cannot be matched to the charge that paid for it.
+export type PaidResult = { status: 200; body: CheckoutSessionWithOrder; payment_id: string };
+
 const SESSION_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 function errorBody(code: string, content: string): { messages: Message[] } {
@@ -173,7 +178,7 @@ export async function completeCheckoutSession(
   id: string,
   req: CompleteCheckoutSessionRequest,
   payments: PaymentHandler,
-): Promise<ServiceResult> {
+): Promise<ServiceResult | PaidResult> {
   const loaded = load(db, id);
   if (!loaded) return { status: 404, body: errorBody("not_found", `no session ${id}`) };
   const { session } = loaded;
@@ -211,7 +216,7 @@ export async function completeCheckoutSession(
     status: "confirmed",
   };
   persist(db, completed, order);
-  return { status: 200, body: { ...completed, order } };
+  return { status: 200, body: { ...completed, order }, payment_id: result.payment_id };
 }
 
 export function cancelCheckoutSession(db: Db, id: string): ServiceResult {

@@ -33,7 +33,8 @@ Guardian, never the console, never W9.
    UK buyer with no token. Results in `decisions.md`.
 2. **Settle the terms** on keeping quoted prices in the audit log. Shopify's API
    terms don't address it (`design.md` §11), so ask them or log less.
-3. **Schema:** `Quote`, run `mode`, the new and changed events. Own commit.
+3. ✅ **Schema:** `Quote`, run `mode`, the new and changed events; quotes passed
+   by id; defects 1–3 fixed (2026-12-28).
 4. **Live Scout**, with limits on searches, pages and time.
 5. **Checkout from quotes:** the ACP merchant prices from a `quote_id`; add the
    `human` ending.

@@ -1,4 +1,4 @@
-import type { Event, Intent, Product } from "@openhouse/schema";
+import type { Event, Intent, Money, Quote } from "@openhouse/schema";
 import type { z } from "zod/v4";
 import type { Db } from "../db.js";
 
@@ -40,12 +40,21 @@ export interface RunState {
   runId: string;
   brief: string;
   intent: Intent | null;
-  candidates: Product[];
-  chosen: Product | null;
+  /** The only prices this run knows. Agents refer to them by `quote_id`. */
+  candidates: Quote[];
+  chosen: Quote | null;
   /** Set when the Analyst declined every candidate: why nothing was bought. */
   declineReason: string | null;
-  checkoutSessionId: string | null;
-  paymentId: string | null;
+  /** The session the Treasurer opened, and what is in it. */
+  checkout: (Purchase & { sessionId: string }) | null;
+  /** Set only once payment succeeded. What run.completed reports. */
+  purchase: Purchase | null;
+}
+
+export interface Purchase {
+  quoteId: string;
+  quantity: number;
+  amount: Money;
 }
 
 // What a role function is handed. `emit` is the only way an agent records

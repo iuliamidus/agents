@@ -28,7 +28,7 @@ export interface DiscoveryDeps {
   maxPages?: number;
 }
 
-const SOURCE_ID = "websearch";
+export const WEB_SOURCE_ID = "websearch";
 
 export async function runDiscovery(
   ctx: AgentContext,
@@ -45,7 +45,7 @@ export async function runDiscovery(
   );
 
   const adapter = webSearchAdapter(
-    { id: SOURCE_ID, currency, maxPages: deps.maxPages },
+    { id: WEB_SOURCE_ID, currency, maxPages: deps.maxPages },
     { anthropic: deps.anthropic, fetcher: deps.fetcher },
   );
 
@@ -59,7 +59,7 @@ export async function runDiscovery(
   try {
     for await (const raw of adapter.discover(query)) {
       const candidate = toProduct(
-        { id: SOURCE_ID, merchant: hostOf(raw.url), currency, type: "jsonld", urls: [] },
+        { id: WEB_SOURCE_ID, merchant: hostOf(raw.url), currency, type: "jsonld", urls: [] },
         raw,
         fetchedAt,
       );
@@ -77,7 +77,7 @@ export async function runDiscovery(
     await ctx.emit({
       actor: "scout",
       type: "scout.source_queried",
-      payload: { source_id: SOURCE_ID, source_type: "websearch", query, result_count: 0 },
+      payload: { source_id: WEB_SOURCE_ID, source_type: "web", query, result_count: 0 },
     });
     return 0;
   }
@@ -89,7 +89,7 @@ export async function runDiscovery(
   await ctx.emit({
     actor: "scout",
     type: "scout.source_queried",
-    payload: { source_id: SOURCE_ID, source_type: "websearch", query, result_count: added },
+    payload: { source_id: WEB_SOURCE_ID, source_type: "web", query, result_count: added },
   });
 
   return added;

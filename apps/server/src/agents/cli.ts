@@ -82,7 +82,7 @@ function summarize(e: Event): string {
     case "scout.source_queried":
       return `${e.payload.source_id}: ${e.payload.result_count} hit(s) for "${e.payload.query ?? ""}"`;
     case "scout.candidate_added":
-      return `${e.payload.candidate.title} — ${e.payload.candidate.price.amount_minor}`;
+      return `${e.payload.quote.title} — ${e.payload.quote.price.amount_minor}`;
     case "analyst.decided":
       return `${e.payload.chosen.title} (${e.payload.chosen.price.amount_minor}), ${e.payload.alternatives_rejected.length} rejected`;
     case "analyst.declined":
@@ -92,7 +92,7 @@ function summarize(e: Event): string {
     case "run.blocked":
       return e.payload.reason;
     case "run.completed":
-      return `${e.payload.product_id} for ${e.payload.amount.amount_minor}`;
+      return `${e.payload.outcome}: ${e.payload.quantity} × ${e.payload.quote_id} for ${e.payload.amount.amount_minor}`;
     // The remaining lifecycle events carry nothing worth a one-line summary in
     // a terminal; the type column already says what happened.
     default:

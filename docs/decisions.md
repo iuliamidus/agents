@@ -165,3 +165,13 @@ Decided and documented; not built yet. This is W3b.
 - **The page reader needs work before it can re-quote.** Reading a page's first price gave £34.95 for an item whose exact variant costs £54.95. A Guardian relying on that would have blocked a good purchase, so quotes and re-quotes are per variant.
 - **Foreign-currency results slip through** (one ZAR item in ten), so our own currency check stays.
 - **Not settled:** Shopify's API terms don't say whether quoted prices may be kept in an audit record.
+
+## W3b — Quote schema (2026-12-28)
+
+- **`Quote` replaces `ProductRef`, and `scout.candidate_added` carries it whole.** That event is the only record of the price, so a reference would leave the trail pointing at nothing.
+- **`guardian.requoted` is separate from `guardian.evaluated`:** one is evidence, the other a judgment on it. A failed fetch is recorded with its reason, and its shape can't pass for a success.
+- **`run.completed` reports the ending, not the decision.** The Treasurer's tool now refuses any quote but the chosen one, a session this run didn't open, and a second purchase. Quantity is still its to ask for: refusing ten is the Guardian's demo.
+- **Links must be `https`.** They come from third parties and a human is asked to click them; a plain URL check accepts `javascript:`.
+- **`stored_catalogue` is a temporary quote source.** The pipeline has to keep working until Scout is live, and calling an ingested price "web" or "shopify" would be a lie in the trail. It goes when the `products` table does.
+- **Old runs were cleared, not migrated:** 14 local test runs, backed up first. Versioning events would be code kept for data nobody needs. A run with unreadable events now says how many, instead of looking complete.
+- **The model-facing field is still `chosen_product_id`,** holding a `quote_id`. The live prompt in Langfuse uses that name, so both change together when Scout's prompts are pushed.

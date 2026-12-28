@@ -32,7 +32,7 @@ function money(m: { amount_minor: number; currency: string }): string {
 function summarize(event: Event): string {
   switch (event.type) {
     case "run.created":
-      return `“${event.payload.brief_text}” · ${event.payload.region.toUpperCase()} · ${event.payload.currency}`;
+      return `“${event.payload.brief_text}” · ${event.payload.region.toUpperCase()} · ${event.payload.currency} · ${event.payload.mode}`;
     case "brief.parsed": {
       const i = event.payload.intent;
       return `item: ${i.item}${i.budget ? ` · budget ${money(i.budget)}` : " · no budget stated"}`;
@@ -40,13 +40,19 @@ function summarize(event: Event): string {
     case "scout.source_queried":
       return `${event.payload.source_id}: ${event.payload.result_count} hit(s) for “${event.payload.query ?? ""}”`;
     case "scout.candidate_added":
-      return `${event.payload.candidate.title} — ${money(event.payload.candidate.price)}`;
+      return `${event.payload.quote.title} — ${money(event.payload.quote.price)}`;
     case "analyst.shortlisted":
       return `${event.payload.shortlisted.length} shortlisted against ${event.payload.criteria.length} criteria`;
     case "analyst.decided":
       return `${event.payload.chosen.title} — ${money(event.payload.chosen.price)}`;
     case "analyst.declined":
       return `bought nothing — all ${event.payload.candidates_rejected.length} candidates rejected`;
+    case "guardian.requoted": {
+      const { original, fresh } = event.payload;
+      return fresh.status === "fetched"
+        ? `price now ${money(fresh.price)}, was ${money(original.price)}`
+        : `price could not be checked: ${fresh.reason}`;
+    }
     case "guardian.evaluated":
       return `${event.payload.verdict} · ${event.payload.rules.length} rules checked`;
     case "approval.requested":
@@ -59,8 +65,12 @@ function summarize(event: Event): string {
       return `${event.payload.merchant} · ${money(event.payload.amount)} · ${event.payload.rail}`;
     case "treasurer.payment_authorized":
       return `${event.payload.payment_id} · ${money(event.payload.amount)}`;
+    case "treasurer.checkout_handed_off":
+      return `${event.payload.merchant} · ${money(event.payload.amount)} before shipping · ${event.payload.url}`;
     case "run.completed":
-      return `purchased ${event.payload.product_id} for ${money(event.payload.amount)}`;
+      return event.payload.outcome === "purchased"
+        ? `sandbox purchase: ${event.payload.quantity} for ${money(event.payload.amount)}`
+        : `handed to you to pay: ${event.payload.quantity} for ${money(event.payload.amount)}, before shipping`;
     case "run.blocked":
       return event.payload.reason;
   }
@@ -112,7 +122,7 @@ function DecisionCard({
           </summary>
           <ul className="mt-2 space-y-1.5">
             {p.rejected.map((a) => (
-              <li key={a.product_id} className="text-xs text-zinc-600 dark:text-zinc-400">
+              <li key={a.quote_id} className="text-xs text-zinc-600 dark:text-zinc-400">
                 <span className="font-medium text-zinc-800 dark:text-zinc-200">{a.title}</span>{" "}
                 <span className="tabular-nums">({money(a.price)})</span> — {a.reason}
               </li>
