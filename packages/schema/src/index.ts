@@ -3,6 +3,7 @@ import { type Event, type EventTypeName, eventSchemas } from "./events";
 
 export * from "./primitives";
 export * from "./products";
+export * from "./quotes";
 export { Event, eventSchemas } from "./events";
 export type { EventTypeName } from "./events";
 

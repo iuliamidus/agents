@@ -4,22 +4,26 @@ import { eventSchemas, validateEvent } from "./index";
 // Envelope fields every valid sample below shares.
 const base = { run_id: "run_1", seq: 0, ts: "2026-07-20T10:00:00.000Z" };
 const money = { amount_minor: 4999, currency: "GBP" };
-const provenance = {
-  source_id: "acme-shopify",
-  url: "https://acme.example/p/1",
-  fetched_at: "2026-07-20T09:59:00.000Z",
-};
-const productRef = {
-  product_id: "p1",
+const quote = {
+  quote_id: "q1",
+  source: "shopify_catalog",
+  product_ref: "gid://shopify/p/abc",
+  variant_ref: "gid://shopify/ProductVariant/1",
   title: "Kettle",
-  price: money,
+  description: "Boils fast.",
+  category: null,
   merchant: "acme",
-  url: "https://acme.example/p/1",
-  provenance,
+  merchant_domain: "acme.example",
+  price: money,
+  availability: "in_stock",
+  product_url: "https://acme.example/p/1",
+  checkout_url: "https://acme.example/buy/1:1",
+  fetched_at: "2026-07-20T09:59:00.000Z",
 };
 const action = {
   kind: "checkout",
-  product_id: "p1",
+  quote_id: "q1",
+  quantity: 1,
   merchant: "acme",
   amount: money,
   rail: "acp",
@@ -33,7 +37,12 @@ const samples: Record<string, unknown> = {
     ...base,
     actor: "system",
     type: "run.created",
-    payload: { brief_text: "buy a kettle under £50", region: "uk", currency: "GBP" },
+    payload: {
+      brief_text: "buy a kettle under £50",
+      region: "uk",
+      currency: "GBP",
+      mode: "human",
+    },
   },
   "brief.parsed": {
     ...base,
@@ -53,8 +62,8 @@ const samples: Record<string, unknown> = {
     actor: "scout",
     type: "scout.source_queried",
     payload: {
-      source_id: "acme-shopify",
-      source_type: "shopify",
+      source_id: "shopify_catalog",
+      source_type: "shopify_catalog",
       query: "kettle",
       result_count: 12,
     },
@@ -63,7 +72,7 @@ const samples: Record<string, unknown> = {
     ...base,
     actor: "scout",
     type: "scout.candidate_added",
-    payload: { candidate: productRef },
+    payload: { quote },
   },
   "analyst.shortlisted": {
     ...base,
@@ -71,7 +80,7 @@ const samples: Record<string, unknown> = {
     type: "analyst.shortlisted",
     payload: {
       criteria: [{ name: "price", weight: 0.6 }],
-      shortlisted: [{ product_id: "p1", title: "Kettle", score: 0.8 }],
+      shortlisted: [{ quote_id: "q1", title: "Kettle", score: 0.8 }],
     },
   },
   "analyst.decided": {
@@ -80,7 +89,7 @@ const samples: Record<string, unknown> = {
     type: "analyst.decided",
     payload: {
       chosen: {
-        product_id: "p1",
+        quote_id: "q1",
         title: "Kettle",
         price: money,
         merchant: "acme",
@@ -91,7 +100,7 @@ const samples: Record<string, unknown> = {
       criteria: [{ name: "price", weight: 0.6 }],
       alternatives_rejected: [
         {
-          product_id: "p2",
+          quote_id: "q2",
           title: "Pricier Kettle",
           price: { amount_minor: 6999, currency: "GBP" },
           score: 0.5,
@@ -109,13 +118,28 @@ const samples: Record<string, unknown> = {
       criteria: [{ name: "is the requested item", weight: 1 }],
       candidates_rejected: [
         {
-          product_id: "p3",
+          quote_id: "q3",
           title: "Coffee bundle",
           price: money,
           score: 0,
           reason: "coffee, not a kettle",
         },
       ],
+    },
+  },
+  "guardian.requoted": {
+    ...base,
+    actor: "guardian",
+    type: "guardian.requoted",
+    payload: {
+      quote_id: "q1",
+      original: { price: money, availability: "in_stock", fetched_at: quote.fetched_at },
+      fresh: {
+        status: "fetched",
+        price: { amount_minor: 5499, currency: "GBP" },
+        availability: "in_stock",
+        fetched_at: "2026-07-20T10:01:00.000Z",
+      },
     },
   },
   "guardian.evaluated": {
@@ -168,7 +192,8 @@ const samples: Record<string, unknown> = {
     type: "treasurer.checkout_created",
     payload: {
       checkout_session_id: "cs1",
-      product_id: "p1",
+      quote_id: "q1",
+      quantity: 1,
       merchant: "acme",
       amount: money,
       rail: "acp",
@@ -178,13 +203,32 @@ const samples: Record<string, unknown> = {
     ...base,
     actor: "treasurer",
     type: "treasurer.payment_authorized",
-    payload: { checkout_session_id: "cs1", payment_id: "pi1", amount: money, rail: "acp" },
+    payload: {
+      checkout_session_id: "cs1",
+      payment_id: "pi1",
+      order_id: "order1",
+      amount: money,
+      rail: "acp",
+    },
+  },
+  "treasurer.checkout_handed_off": {
+    ...base,
+    actor: "treasurer",
+    type: "treasurer.checkout_handed_off",
+    payload: {
+      quote_id: "q1",
+      quantity: 1,
+      merchant: "acme",
+      amount: money,
+      url: "https://acme.example/buy/1:1",
+      url_kind: "checkout",
+    },
   },
   "run.completed": {
     ...base,
     actor: "system",
     type: "run.completed",
-    payload: { outcome: "purchased", product_id: "p1", amount: money },
+    payload: { outcome: "handed_off", quote_id: "q1", quantity: 1, amount: money },
   },
   "run.blocked": {
     ...base,
@@ -247,9 +291,43 @@ describe("validateEvent", () => {
   it("rejects an unknown region", () => {
     const bad = {
       ...(samples["run.created"] as { payload: object }),
-      payload: { brief_text: "x", region: "fr", currency: "EUR" },
+      payload: { brief_text: "x", region: "fr", currency: "EUR", mode: "human" },
     };
     expect(validateEvent(bad).ok).toBe(false);
+  });
+
+  const withPayload = (type: string, patch: object) => {
+    const sample = samples[type] as { payload: object };
+    return { ...sample, payload: { ...sample.payload, ...patch } };
+  };
+
+  // These links are third-party data that a human is asked to click.
+  it.each(["javascript:alert(1)", "http://acme.example/buy", "data:text/html,x"])(
+    "refuses %s as a checkout link",
+    (url) => {
+      expect(validateEvent(withPayload("treasurer.checkout_handed_off", { url })).ok).toBe(false);
+      const bad = { quote: { ...quote, checkout_url: url } };
+      expect(validateEvent(withPayload("scout.candidate_added", bad)).ok).toBe(false);
+    },
+  );
+
+  it("accepts a web find with no checkout link or variant", () => {
+    const web = { quote: { ...quote, source: "web", checkout_url: null, variant_ref: null } };
+    expect(validateEvent(withPayload("scout.candidate_added", web)).ok).toBe(true);
+  });
+
+  // A re-quote that failed is why the stale-quote guard refused, so it has to be
+  // recordable, and it must not be able to pass for a successful one.
+  it("records a re-quote that could not be fetched, with its reason", () => {
+    const failed = { fresh: { status: "unavailable", reason: "timed out" } };
+    expect(validateEvent(withPayload("guardian.requoted", failed)).ok).toBe(true);
+    const noPrice = { fresh: { status: "fetched" } };
+    expect(validateEvent(withPayload("guardian.requoted", noPrice)).ok).toBe(false);
+  });
+
+  it("rejects a run with no mode, or a quantity of zero", () => {
+    expect(validateEvent(withPayload("run.created", { mode: undefined })).ok).toBe(false);
+    expect(validateEvent(withPayload("run.completed", { quantity: 0 })).ok).toBe(false);
   });
 
   it("rejects a negative seq (envelope constraint)", () => {

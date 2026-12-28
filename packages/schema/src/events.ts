@@ -6,12 +6,13 @@ import {
   GuardianRule,
   Intent,
   Money,
-  ProductRef,
   ProposedAction,
   Rail,
   Region,
   RuleVerdict,
 } from "./primitives";
+import { Availability } from "./products";
+import { HttpsUrl, Quote, QuoteSource, RunMode } from "./quotes";
 
 // Every event carries the same envelope: which run it belongs to, its ordinal
 // position in that run's stream, when it happened, and who acted. `type` is the
@@ -47,6 +48,7 @@ const RunCreated = defineEvent("run.created", "system", {
   brief_text: z.string(),
   region: Region,
   currency: z.string().length(3),
+  mode: RunMode,
 });
 
 const BriefParsed = defineEvent("brief.parsed", "system", {
@@ -57,17 +59,14 @@ const BriefParsed = defineEvent("brief.parsed", "system", {
 
 const ScoutSourceQueried = defineEvent("scout.source_queried", "scout", {
   source_id: z.string(),
-  // "websearch" is open-web discovery: the agent found this page itself rather
-  // than it being declared in sources.yaml. A reviewer needs that distinction —
-  // a product from a store we chose carries different trust from one the agent
-  // turned up mid-run.
-  source_type: z.enum(["jsonld", "shopify", "static-file", "websearch"]),
+  source_type: QuoteSource,
   query: z.string().nullable(),
   result_count: z.number().int().nonnegative(),
 });
 
 const ScoutCandidateAdded = defineEvent("scout.candidate_added", "scout", {
-  candidate: ProductRef,
+  // The whole quote, not a reference: this event is the only record of the price.
+  quote: Quote,
 });
 
 // ── Analyst: comparison + decision (a product surface — deep by design) ──────
@@ -76,7 +75,7 @@ const AnalystShortlisted = defineEvent("analyst.shortlisted", "analyst", {
   criteria: z.array(Criterion),
   shortlisted: z.array(
     z.object({
-      product_id: z.string(),
+      quote_id: z.string(),
       title: z.string(),
       score: z.number(),
     }),
@@ -86,7 +85,7 @@ const AnalystShortlisted = defineEvent("analyst.shortlisted", "analyst", {
 // One candidate the Analyst turned down, and why. Shared by both outcomes of
 // the Analyst step: a decision rejects the alternatives, a decline rejects all.
 const RejectedCandidate = z.object({
-  product_id: z.string(),
+  quote_id: z.string(),
   title: z.string(),
   price: Money,
   score: z.number().nullable(),
@@ -98,7 +97,7 @@ const RejectedCandidate = z.object({
 // field is always present (may be empty only when there was a single candidate).
 const AnalystDecided = defineEvent("analyst.decided", "analyst", {
   chosen: z.object({
-    product_id: z.string(),
+    quote_id: z.string(),
     title: z.string(),
     price: Money,
     merchant: z.string(),
@@ -122,6 +121,27 @@ const AnalystDeclined = defineEvent("analyst.declined", "analyst", {
 });
 
 // ── Guardian: the gateway verdict (the OSS differentiator) ───────────────────
+
+// The price fetched again at decision time, beside what Scout was quoted. Its own
+// event because it is evidence, whereas guardian.evaluated is a judgment on it.
+// An unreachable source is recorded, not skipped: it is why the guard failed.
+const GuardianRequoted = defineEvent("guardian.requoted", "guardian", {
+  quote_id: z.string(),
+  original: z.object({
+    price: Money,
+    availability: Availability,
+    fetched_at: z.string().datetime(),
+  }),
+  fresh: z.discriminatedUnion("status", [
+    z.object({
+      status: z.literal("fetched"),
+      price: Money,
+      availability: Availability,
+      fetched_at: z.string().datetime(),
+    }),
+    z.object({ status: z.literal("unavailable"), reason: z.string() }),
+  ]),
+});
 
 // Every one of the seven rules appears in `rules`, each with its own verdict and
 // version, and `verdict` is the combined outcome. This is the audit record the
@@ -169,7 +189,8 @@ const ApprovalDenied = defineEvent("approval.denied", "human", {
 
 const TreasurerCheckoutCreated = defineEvent("treasurer.checkout_created", "treasurer", {
   checkout_session_id: z.string(),
-  product_id: z.string(),
+  quote_id: z.string(),
+  quantity: z.number().int().positive(),
   merchant: z.string(),
   amount: Money,
   rail: Rail,
@@ -177,16 +198,34 @@ const TreasurerCheckoutCreated = defineEvent("treasurer.checkout_created", "trea
 
 const TreasurerPaymentAuthorized = defineEvent("treasurer.payment_authorized", "treasurer", {
   checkout_session_id: z.string(),
+  // Two different things. `payment_id` is the processor's own reference, which is
+  // what reconciles this trail with Stripe; `order_id` is the merchant's.
   payment_id: z.string(),
+  order_id: z.string(),
   amount: Money,
   rail: Rail,
 });
 
+// The end of a `human` run: a link, not a purchase. `amount` is the item total we
+// approved. The store adds shipping and tax, and we never learn if it was paid.
+const TreasurerCheckoutHandedOff = defineEvent("treasurer.checkout_handed_off", "treasurer", {
+  quote_id: z.string(),
+  quantity: z.number().int().positive(),
+  merchant: z.string(),
+  amount: Money,
+  url: HttpsUrl,
+  // A web find has no checkout link, so the human lands on the product page.
+  url_kind: z.enum(["checkout", "product_page"]),
+});
+
 // ── Run terminals ────────────────────────────────────────────────────────────
 
+// What actually happened, taken from the ending rather than from the Analyst's
+// decision: if the two ever differ, this must say what was bought.
 const RunCompleted = defineEvent("run.completed", "system", {
-  outcome: z.literal("purchased"),
-  product_id: z.string(),
+  outcome: z.enum(["purchased", "handed_off"]),
+  quote_id: z.string(),
+  quantity: z.number().int().positive(),
   amount: Money,
 });
 
@@ -215,12 +254,14 @@ export const eventSchemas = {
   "analyst.shortlisted": AnalystShortlisted,
   "analyst.decided": AnalystDecided,
   "analyst.declined": AnalystDeclined,
+  "guardian.requoted": GuardianRequoted,
   "guardian.evaluated": GuardianEvaluated,
   "approval.requested": ApprovalRequested,
   "approval.granted": ApprovalGranted,
   "approval.denied": ApprovalDenied,
   "treasurer.checkout_created": TreasurerCheckoutCreated,
   "treasurer.payment_authorized": TreasurerPaymentAuthorized,
+  "treasurer.checkout_handed_off": TreasurerCheckoutHandedOff,
   "run.completed": RunCompleted,
   "run.blocked": RunBlocked,
 } as const;
@@ -235,12 +276,14 @@ export const Event = z.discriminatedUnion("type", [
   AnalystShortlisted,
   AnalystDecided,
   AnalystDeclined,
+  GuardianRequoted,
   GuardianEvaluated,
   ApprovalRequested,
   ApprovalGranted,
   ApprovalDenied,
   TreasurerCheckoutCreated,
   TreasurerPaymentAuthorized,
+  TreasurerCheckoutHandedOff,
   RunCompleted,
   RunBlocked,
 ]);

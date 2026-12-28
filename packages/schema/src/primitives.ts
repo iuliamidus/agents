@@ -61,18 +61,6 @@ export type Provenance = z.infer<typeof Provenance>;
 export const Rail = z.enum(["acp", "card"]);
 export type Rail = z.infer<typeof Rail>;
 
-// A catalog item as the agents pass it around. `provenance` is required so no
-// candidate can enter the pipeline without a traceable origin.
-export const ProductRef = z.object({
-  product_id: z.string(),
-  title: z.string(),
-  price: Money,
-  merchant: z.string(),
-  url: z.string().url().nullable(),
-  provenance: Provenance,
-});
-export type ProductRef = z.infer<typeof ProductRef>;
-
 // The structured intent extracted from a free-text brief (emitted in brief.parsed).
 export const Intent = z.object({
   item: z.string(),
@@ -116,10 +104,13 @@ export type Decision = z.infer<typeof Decision>;
 // stale-quote guard re-validates against at decision time.
 export const ProposedAction = z.object({
   kind: z.literal("checkout"),
-  product_id: z.string(),
+  quote_id: z.string(),
+  quantity: z.number().int().positive(),
   merchant: z.string(),
+  // What would be spent: the price times the quantity.
   amount: Money,
-  rail: Rail,
+  // Null when a human pays at the store, where we never touch a rail.
+  rail: Rail.nullable(),
   quote: z.object({
     quoted_amount: Money,
     quoted_at: z.string().datetime(),
