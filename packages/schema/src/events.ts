@@ -103,6 +103,8 @@ export const RejectedCandidate = z.object({
   reason: z.string(),
 });
 
+export type RejectedCandidate = z.infer<typeof RejectedCandidate>;
+
 // analyst.decided is load-bearing: the rationale text renders verbatim in the
 // demo, and alternatives_rejected is what makes the decision auditable. The
 // field is always present (may be empty only when there was a single candidate).
