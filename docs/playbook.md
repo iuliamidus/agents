@@ -88,7 +88,7 @@ event; two renderers (house, console) consume the same stream.
 ## Layout
 - apps/server    — Hono/Node: agent runtime, ACP merchant endpoints, SSE stream
 - apps/web       — Next.js: storefront, console UI, house UI (PixiJS)
-- packages/schema   — Zod: events, products (quotes from W3b), intents, policies, audit records
+- packages/schema   — Zod: events, quotes, intents, policies, audit records
 - packages/guardian — the OSS policy + audit gateway (standalone, publishable)
 
 ## Commands
@@ -99,7 +99,7 @@ event; two renderers (house, console) consume the same stream.
 
 ## Non-negotiable rules
 1. SCHEMA-FIRST: all types import from @openhouse/schema. Never redefine an
-   event, product, or policy type locally. If a type is missing, add it to
+   event, quote, or policy type locally. If a type is missing, add it to
    packages/schema first, in its own commit.
 2. TDD IN GUARDIAN: no code in packages/guardian without a failing test first.
 3. NO NEW DEPENDENCIES without asking. Banned outright: LangChain/LangGraph/
@@ -117,9 +117,9 @@ event; two renderers (house, console) consume the same stream.
 7. Never read .env. Use .env.example for variable names.
 8. Agent loop stays hand-rolled and readable: it is the product's teaching
    surface. Prefer boring explicit code over clever abstraction.
-9. NO STORED CATALOGUE (from W3b): prices are fetched live and belong to one
-   run. Code writes prices; agents pass only a quote_id. Do not extend the old
-   ingestion code or the products table; W3b deletes them.
+9. NO STORED CATALOGUE: prices are fetched live and belong to one run. Code
+   writes prices; agents pass only a quote_id. The event log is the only place a
+   price is kept.
 
 ## Conventions
 - Events: past-tense, dot-namespaced (scout.candidate_added, guardian.evaluated).
@@ -291,7 +291,7 @@ search_catalog, web_search, read_product_page, nominate. Our code parses every
 price; the model only returns quote_ids. Limit searches, pages and time. Refuse
 private addresses. Tests use recorded responses, never the network.
 ```
-**Session 4 — two endings, then delete.**
+**Session 4 — two endings, then delete.** ✅ Done 2026-12-28. The prompt used:
 ```
 /plan Checkout from quotes per docs/design.md §9.4: the Treasurer's tool takes
 quote_id and quantity; add the human ending; price the ACP merchant from the

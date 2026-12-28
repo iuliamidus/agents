@@ -4,8 +4,8 @@ Transcribed from `docs/brief.md` §8. Each weekend is 10+ hrs. **Objective** =
 what gets built; **Definition of done** = the "ship line" that closes the
 weekend. Tag each weekend `w1`…`w10` on merge to `main`.
 
-**Where we are:** W1–W3 are done. **W3b is next.** It was inserted on 2026-12-28
-when the project moved from a stored catalogue to live search. Later weekends
+**Where we are:** W1–W3b are built. **W4, the Guardian, is next.**
+W3b was inserted on 2026-12-28 when the project moved from a stored catalogue to live search. Later weekends
 keep their numbers, because the decision log, tags and code refer to them; they
 just start one weekend later.
 
@@ -14,7 +14,7 @@ just start one weekend later.
 | 1 ✅ | Read ACP spec + Stripe agentic docs; **design the event schema first**; scaffold public repo; architecture doc | Repo public, schema committed |
 | 2 ✅ | ACP merchant: checkout endpoints (test mode); catalog ingestion v1 (ingestion superseded by W3b) | curl-able checkout; Scout shops a multi-merchant catalog |
 | 3 ✅ | Agent pipeline v1 (Scout/Analyst/Treasurer); thin end-to-end slice with plain event log | Agent completes a purchase, events streaming |
-| **3b** | **Live discovery:** Scout searches live sources; `Quote` passed by id; `human` and `sandbox` endings; stored catalogue deleted; audit-trail defects fixed | One brief ends in a real store's checkout link, another in a sandbox order, with no `products` table |
+| **3b** ✅ | **Live discovery:** Scout searches live sources; `Quote` passed by id; `human` and `sandbox` endings; stored catalogue deleted; audit-trail defects fixed | One brief ends in a real store's checkout link, another in a sandbox order, with no `products` table |
 | 4 | **Guardian**: live re-quote, seven controls, full audit record; package as standalone OSS module | Gateway blocks/allows/logs correctly, including a moved price |
 | 5 | **UI design pass first**, then Console mode: timeline, verdicts, audit export | Credible enterprise view, demoable; an agent can read the same run as JSON |
 | 6 | House mode v1: rooms, sprites, event-driven scene beats | Characters act out a real run |
@@ -38,8 +38,8 @@ Guardian, never the console, never W9.
 4. ✅ **Live Scout**, with limits on searches, pages and time (2026-12-28).
 5. ✅ **Checkout from quotes, two endings,** and a check of the quote against the
    shop's own page (2026-12-28).
-6. **Fix the defects** listed in `design.md` §12.
-7. **Delete** the `products` table, seed, `sources.yaml`, ingest CLI, Shopify
+6. ✅ **Fix the defects** listed in `design.md` §12 (2026-12-28).
+7. ✅ **Delete** the `products` table, seed, `sources.yaml`, ingest CLI, Shopify
    feed adapter and page cache. Last, so there is always a working pipeline.
 
 ## Later: a standout UI for humans and agents

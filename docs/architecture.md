@@ -7,9 +7,8 @@ identical stream. This document is the map; `docs/brief.md` is the rationale,
 design, and `docs/decisions.md` is the running decision log.
 
 > **Target vs. today.** The diagram and data flow below describe the target:
-> agents that search live, with no stored product catalogue. Scout does search
-> live today and both endings work. The Guardian is not built, and the old
-> catalogue is unused by agents but not yet deleted. The
+> agents that search live, with no stored product catalogue. All of it
+> works today except the Guardian (W4) and approvals (W7). The
 > [implementation status](#implementation-status) table says which is which.
 
 ## Technology stack
@@ -21,7 +20,7 @@ design, and `docs/decisions.md` is the running decision log.
 | Server | Hono on `@hono/node-server` | ACP endpoints + SSE `/events` stream |
 | Web | Next.js (App Router) + Tailwind + shadcn/ui | plain live event log today; console + house renderers planned |
 | Validation | Zod | one schema layer; source of runtime + static types |
-| Database | SQLite via better-sqlite3 + Drizzle ORM | runs, events and sandbox checkout sessions; audit records in W4. The `products` table is removed in W3b |
+| Database | SQLite via better-sqlite3 + Drizzle ORM | runs, events and sandbox checkout sessions; audit records in W4. |
 | Live product data | Shopify Global Catalog (UCP over MCP); Claude `web_search` + JSON-LD | live. Called per run, never stored as a catalogue |
 | Payments | Stripe test mode, sandbox runs only | SPT → PaymentIntent handler verified live; fake handler kept for tests |
 | Agents | Anthropic TypeScript SDK (Opus for Intent/Analyst, Sonnet for Scout, Haiku for Treasurer) | hand-rolled sequential loop, no agent framework |
@@ -42,8 +41,7 @@ apps/
                      tools/scout.ts and tools/checkout.ts are what agents can do
       sources/       where Scout looks: Shopify catalogue client, guarded page
                      fetcher, robots.txt, product-page (JSON-LD) reader
-      ingest/        the old catalogue loader; unused by agents, deleted in W3b
-      db/            Drizzle schema, seed data, seed CLI (seed goes in W3b)
+      db/            Drizzle schema
       payments/      PaymentHandler seam (FakePaymentHandler + StripePaymentHandler)
       prompts/       Langfuse prompt management with committed fallbacks
       observability/ Langfuse tracing, credential masking
@@ -51,7 +49,7 @@ apps/
       db.ts          db connection, migrations, in-memory test db
   web/               Next.js: /runs list, /runs/[id] live event log (console + house planned)
 packages/
-  schema/            Zod: event model (18 types), product and quote models, shared value objects
+  schema/            Zod: event model (18 types), quote model, shared value objects
   guardian/          the OSS policy + audit gateway (planned W4, TDD)
 docs/                brief, playbook, plan, architecture, design, decisions
 ```
@@ -171,20 +169,19 @@ checkout, and the UI must say so.
 
 ## Implementation status
 
-What exists today (part-way through W3b). See `docs/plan.md` for the schedule.
+What exists today (end of W3b). See `docs/plan.md` for the schedule.
 
 | Component | Status | Where |
 |---|---|---|
 | Event schema (18 lifecycle events, `Quote`, run mode) | ✅ built | `packages/schema` |
 | Agent pipeline (Intent → Scout → Analyst → Treasurer) | ✅ built, live end to end | `apps/server/src/agents` |
 | Analyst decline path | ✅ built, verified live | `apps/server/src/agents` |
-| ACP merchant endpoints (create/get/complete/cancel) | ✅ built (documented subset). Runs are priced from the quote; the HTTP endpoint still uses the `products` table | `apps/server/src/acp` |
+| ACP merchant endpoints (create/get/complete/cancel) | ✅ built (documented subset). Items are `quote_id`s, priced from the event log | `apps/server/src/acp` |
 | Payment seam (fake + Stripe test mode) | ✅ built, Stripe verified live | `apps/server/src/payments` |
 | Run event stream (persisted + replay) | ✅ built | `apps/server/src/agents/routes.ts` |
 | Langfuse tracing + prompt management | ✅ built (committed fallbacks) | `apps/server/src/observability`, `src/prompts` |
 | Plain live event log (web) | ✅ built | `apps/web/app/runs` |
-| Stored catalogue + ingestion (JSON-LD, Shopify `products.json`) | ♻️ no longer used by agents; to be deleted in W3b | `apps/server/src/ingest`, `src/db` |
-| Live Scout, quotes passed by id | ✅ built; Shopify path verified live, web-search path tested with scripts only | `apps/server/src/agents/tools/scout.ts`, `src/sources` |
+| Live Scout, quotes passed by id | ✅ built; Shopify path verified live. Web search works live; a full run through it is not yet confirmed | `apps/server/src/agents/tools/scout.ts`, `src/sources` |
 | Two endings, and the check against the shop's own page | ✅ built, both verified live | `apps/server/src/agents/tools`, `agents/store-check.ts` |
 | Guardian gateway (7 checks + audit) | ⬜ W4 | `packages/guardian` |
 | Console renderer | ⬜ W5 | `apps/web` |

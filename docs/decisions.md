@@ -199,3 +199,13 @@ Decided and documented; not built yet. This is W3b.
 - **Live human run:** an OS map, brief to checkout link in 46 seconds, nothing paid. The shop refused our price check with a 403 and the page said so.
 - **Web search is still unused in a live run.** Shopify had good options for both briefs. It is covered by scripted tests only.
 - **Scout's prompt is in Langfuse (v1).** The other prompts were not touched.
+
+## W3b — defects fixed, catalogue deleted (2026-12-28)
+
+- **The `products` table, ingest code, seed, `sources.yaml`, page cache and js-yaml are gone.** The ACP merchant now treats an item id as a `quote_id` and prices it from the event log, so agents and checkout read the same record.
+- **A quote can be checked out for 30 minutes,** the same as a session. After that it is evidence, not a price.
+- **The live stream reads the log** instead of an in-memory channel beside it. That removed the gap rather than patching it, and runs started from another process can now be watched.
+- **A candidate the Analyst ignores is recorded as "gave no reason",** with no score. Inventing a reason, or a zero, would put our words under its name.
+- **Abandoned runs are judged by 15 minutes of silence,** not by a server restart, because the command line may be running one in another process. W7 approvals will need an exception.
+- **Finding: the tool list must not change during a run.** With Shopify switched off, Scout ran two web searches and tried six pages, then the API rejected its next turn: Claude's thinking is tied to the exact tools it was given, and we were adjusting the search limit each turn. No scripted test could have caught it. Tools are now fixed, and the API's own `max_uses` holds the limit.
+- **Finding: the open web is thin.** Of those six pages, two refused us with a 403, one through robots.txt, one timed out, and two were category pages with no price our code could read. Shopify's catalogue is the main source; the web is a fallback.

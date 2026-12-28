@@ -6,13 +6,10 @@ reasoning behind them. It tracks the code as built; planned modules are marked.
 `docs/decisions.md` is the authoritative, append-only decision log — this doc
 summarizes and explains, it does not override it.
 
-Status: end of **W3** (event schema, product model, ACP merchant endpoints
-with live Stripe SPT payment, multi-source catalog ingestion with opt-in
-open-web discovery, hand-rolled Intent → Scout → Analyst → Treasurer agent
-pipeline with Analyst-decline path, Langfuse tracing with prompt management,
-live SSE event log in the web app). **Next is W3b**, which replaces the stored
-catalogue with live search: §9 is its design. Sections 2–8 describe the code as
-it is today, and say where W3b changes them.
+Status: **W3b** built. A brief leads to a live search, a reasoned decision, and
+one of two endings: the shop's own checkout link, or a Stripe test payment.
+There is no stored catalogue. One thing is still to be confirmed live: a full run
+through web search (see `decisions.md`). **Next is W4**, the Guardian.
 
 ---
 
@@ -57,7 +54,7 @@ flowchart LR
         dbmod["db.ts + db/schema.ts<br/>Drizzle + SQLite"]
     end
 
-    schema["packages/schema<br/>Product, Money, Provenance<br/>(our domain types)"]
+    schema["packages/schema<br/>Quote, Money<br/>(our domain types)"]
 
     routes --> service
     routes -.validates with.-> types
@@ -107,17 +104,15 @@ The two star payloads are deliberately deep because they *are* the product:
   `not_applicable` when silent), each with its own `version`, plus the combined
   `allow | deny | needs_approval`. The record is complete by construction.
 
-### 3.2 Product & value objects
+### 3.2 Quote & value objects
 
 Shared value objects live in `primitives.ts` so a field has one definition:
 
 - `Money = { amount_minor: int, currency: ISO-4217 }` — integer minor units,
   **never floats** (money math on floats is a bug factory).
-- `Provenance = { source_id, url, fetched_at }` — required on every product, so
-  nothing enters the pipeline without a traceable origin.
-- `Product` (in `products.ts`) is the canonical catalog item every ingestion
-  source normalizes into and every checkout line item is built from. W3b
-  replaces it with `Quote` (§9.1).
+- `Quote` (in `quotes.ts`) is one live price seen once by one run (§9.1). It
+  carries its own source, links and fetch time, so nothing enters the pipeline
+  without a traceable origin.
 
 ---
 
@@ -130,9 +125,9 @@ Implemented subset of the ACP checkout spec
 
 | Method + path | Purpose | Success | Key error codes |
 |---|---|---|---|
-| `POST /checkout_sessions` | Create session from catalog items | `201` | `400` malformed · `422` unknown product / mixed currency |
+| `POST /checkout_sessions` | Create session from quotes, by `quote_id` | `201` | `400` malformed · `422` unknown or old quote / currency mismatch |
 | `GET /checkout_sessions/:id` | Retrieve a session | `200` | `404` |
-| `POST /checkout_sessions/:id/complete` | Pay via SPT, create order | `200` (+ `order`) | `402` declined · `409` already terminal · `422` not ready |
+| `POST /checkout_sessions/:id/complete` | Pay via SPT, create order | `200` (+ `order`) | `402` declined · `409` already terminal or expired · `422` not ready |
 | `POST /checkout_sessions/:id/cancel` | Cancel an open session | `200` | `404` · `405` completed |
 
 Session status is a subset: `not_ready_for_payment` → `ready_for_payment` →
@@ -153,7 +148,7 @@ sequenceDiagram
     A->>R: POST /checkout_sessions {items}
     R->>R: Zod-validate CreateCheckoutSessionRequest
     R->>S: createCheckoutSession(db, req)
-    S->>DB: select products WHERE id IN (...)
+    S->>DB: find each quote in the event log
     S->>S: build line_items + totals, set status
     S->>DB: insert checkout_sessions (session JSON)
     S-->>R: {status:201, body: CheckoutSession}
@@ -163,7 +158,7 @@ sequenceDiagram
     R->>R: Zod-validate CompleteCheckoutSessionRequest
     R->>S: completeCheckoutSession(db, id, req, payments)
     S->>DB: load session
-    S->>S: guard status (409/422 if not ready)
+    S->>S: guard status and expiry (409/422)
     S->>P: charge({amount, currency, token, session_id})
     P-->>S: {ok:true, payment_id} | {ok:false, error}
     alt payment ok
@@ -205,20 +200,22 @@ and the service and route code never notice.
 
 ```mermaid
 erDiagram
-    products {
+    runs {
         text id PK
-        text title
-        text description
-        text merchant
-        text category
-        text tags "JSON string[]"
-        text image_url
-        text availability "in_stock|low_stock|out_of_stock"
-        int  price_amount_minor
-        text price_currency
-        text provenance_source_id
-        text provenance_url
-        text provenance_fetched_at
+        text brief "verbatim"
+        text status "running|completed|blocked|failed"
+        text intent_json
+        text created_at
+        text updated_at
+    }
+    events {
+        text id PK
+        text run_id
+        int  seq "unique per run"
+        text ts
+        text actor
+        text type
+        text payload_json
     }
     checkout_sessions {
         text id PK
@@ -230,15 +227,12 @@ erDiagram
         text updated_at
         text expires_at
     }
-    products ||..o{ checkout_sessions : "referenced by id in session_json"
+    runs ||--o{ events : "append-only log"
+    events ||..o{ checkout_sessions : "item id is a logged quote_id"
 ```
 
-**W3b removes `products`.** What stays is `runs`, `events` (not drawn above) and
-`checkout_sessions`, which then serves sandbox runs only.
-
-**Persistence strategy.** `products` is flattened into columns (nested `Money`
-and `Provenance` become scalar columns; `tags` is a JSON string) so Scout can
-filter by merchant/category/price directly later. `checkout_sessions` stores the
+**Persistence strategy.** Events are the source of truth, and nothing stores a
+price anywhere else. `checkout_sessions`, for sandbox runs only, stores the
 rich, nested ACP `CheckoutSession` as JSON in `session_json` and indexes only
 `id`/`status`/`currency` — the wire object is too nested to flatten usefully at
 this stage. Migrations are generated by `drizzle-kit` into `drizzle/migrations`.
@@ -251,10 +245,10 @@ this stage. Migrations are generated by `drizzle-kit` into `drizzle/migrations`.
   must validate; malformed payloads, mismatched actors, and negative `seq` must
   reject. A guard test fails if a new event type has no sample.
 - **ACP endpoints:** the app is built via `createApp({ db })` over an **in-memory
-  SQLite** db (`createInMemoryDb()` runs the real migrations), seeded with the
-  shared fixtures, and driven through `app.request()` — no socket, no real
+  SQLite** db (`createInMemoryDb()` runs the real migrations), given a few logged
+  quotes, and driven through `app.request()` — no socket, no real
   processor. Covers create/get/complete/cancel plus every error branch
-  (unknown product, out-of-stock, malformed body, decline, conflict, not-ready).
+  (unknown or old quote, changed currency, expired session, out-of-stock, malformed body, decline, conflict, not-ready).
 - **Gate (definition of done):** `pnpm typecheck && pnpm test && pnpm lint` — all
   green. Guardian code additionally requires a failing test *before*
   implementation (TDD), enforced when W4 starts.
@@ -293,10 +287,10 @@ framework. The full rationale for each choice is in `docs/decisions.md` under
 
 ### 8.1 Shape
 
-Four roles, two of them model-driven, run sequentially over a shared `RunState`:
+Four roles, all model-driven, run sequentially over a shared `RunState`:
 
 ```
-brief → intent (Opus) → scout (deterministic) → analyst (Opus) → treasurer (Haiku, tool use) → run.completed
+brief → intent (Opus) → scout (Sonnet, tool use) → analyst (Opus) → treasurer (Haiku, tool use) → run.completed
                                                       │
                                                       └── no fit? → analyst.declined → run.blocked
 ```
@@ -304,10 +298,9 @@ brief → intent (Opus) → scout (deterministic) → analyst (Opus) → treasur
 - **Intent** is judgment: free text → structured `Intent` (item, constraints,
   budget, preferences). Model: Opus. Output re-validated against a Zod schema
   before anything else runs.
-- **Scout** is lookup: by the time it runs the brief is structured, so retrieval
-  over a known catalogue is deterministic. No model, no variance, free. W3b
-  makes Scout a model-driven search agent (§9.2), because searching the open
-  web is judgment: which queries, which results, when to stop.
+- **Scout** is a bounded search agent (§9.2). Which queries to try, which results
+  are the right kind of item, and when to stop are judgment. Reading a price is
+  not, so code does that. Model: Sonnet at low effort.
 - **Analyst** is the whole point: scored candidates, a decision carrying every
   rejected alternative with its reason. Model: Opus. Its `rationale` is a
   product surface and part of the audit record.
@@ -357,22 +350,23 @@ Losing Langfuse costs debugging convenience, never function.
 ### 8.6 Run lifecycle on the wire
 
 `POST /runs` returns 202 with the id immediately; the client tails SSE rather
-than holding a request open for a ~65-second run. `/runs/:id/events` replays
-persisted events before subscribing, so a client that connects late still sees
-the whole run — a trail you can only watch live is not a trail.
+than holding a request open. `/runs/:id/events` simply reads the log forwards
+until the run ends. There is no separate live channel, so a viewer who connects
+late, or from another process, misses nothing. A run silent for 15 minutes is
+closed as failed, with an event saying so (`agents/abandoned.ts`).
 
 ### 8.7 Verified live
 
-Brief → intent → 12 candidates from 1,225 GBP products → a decision with 11
-reasoned rejections → checkout → a real Stripe test-mode SPT and PaymentIntent
-→ `run.completed`. $0.0801 and ~65s per run, 83% of which is the Analyst.
+Both endings, on 2026-12-28, 46 seconds each: a casserole pot bought in Stripe
+test mode, and a map handed over as a shop's checkout link. (In W3, over the old
+catalogue, a run cost $0.08 and took about 65 seconds.)
 
 ---
 
 ## 9. Live discovery (W3b)
 
-Replaces catalogue ingestion. **Built.** The old `ingest/` code and `products` table
-are no longer used by agents and are deleted last.
+Replaces catalogue ingestion. **Built.** The `products` table and
+`ingest/` code are gone.
 
 ### 9.1 `Quote`
 
@@ -413,8 +407,11 @@ A bounded, hand-rolled tool loop, the same shape as the Treasurer's:
 - **`nominate`** — ends the search with a list of `quote_id`s and is the only
   way a candidate reaches the Analyst.
 
-Limits are enforced in code (`SCOUT_LIMITS`): 4 catalogue searches, 3 web
-searches, 6 page reads, 8 nominations, 90 seconds of searching. The model picks
+The tool list is fixed for the whole run. Claude's thinking is tied to the exact
+tools it was given, and the API rejects a turn where they changed.
+
+Limits are enforced outside the model (`SCOUT_LIMITS`; the API holds the web
+search one): 4 catalogue searches, 3 web searches, 6 page reads, 8 nominations, 90 seconds of searching. The model picks
 the URLs, so Scout can only open pages that `web_search` returned in this run,
 and `sources/public-web.ts` treats each as hostile: https only, public addresses
 only (checked on the address actually connected to, and again at every
@@ -514,8 +511,7 @@ Settled by W3b: *intent reproducibility*. Comparisons replay recorded quotes
 
 ## 12. Known defects (audit of 2026-12-28)
 
-To fix in W3b, unless noted. Each should get a test first. Items 1–3 were fixed
-with the schema change.
+All fixed in W3b, each with a test.
 
 1. ✅ **The trail could record the wrong purchase.** The Treasurer's tool accepted any
    product and quantity, and `run.completed` reported the Analyst's choice and
@@ -527,16 +523,16 @@ with the schema change.
 2. ✅ **`payment_id` held our order id.** The processor's id was discarded in
    `acp/service.ts`, so a run couldn't be reconciled with Stripe.
 3. ✅ **Scout reported every source as `shopify`** (`agents/roles.ts`).
-4. **Checkout accepts bad sessions:** an expired session can still be paid, and
-   the caller's `currency` overrides the item's own.
+4. ✅ **Checkout accepted bad sessions:** an expired session could still be paid,
+   and the caller's `currency` overrode the item's own.
 5. ✅ **robots.txt rules were missed** when user agents were grouped, when a rule
    used `*`, or when it named our bot. Now follows RFC 9309, including staying
    out when a failing site can't serve the file.
-6. **The run stream has gaps:** events emitted during replay can be missed, and
-   an unknown run id streams forever.
-7. **Rejections aren't checked for completeness**, so a candidate can go
-   unexplained.
-8. **Runs left `running`** after a crash are never closed.
+6. ✅ **The run stream had gaps:** events emitted during replay could be missed,
+   and an unknown run id streamed forever.
+7. ✅ **Rejections weren't checked for completeness.** A candidate the Analyst
+   passes over in silence is now recorded as having been given no reason.
+8. ✅ **Runs left `running`** after a crash were never closed.
 
 Removed along with the catalogue: page caching that never expires while stamping
 a fresh `fetched_at`, Finisterre prices stored in the wrong currency, and web

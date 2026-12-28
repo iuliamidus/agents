@@ -66,8 +66,8 @@ Full detail: [`docs/architecture.md`](docs/architecture.md) (the map) and
 
 Scout searches live on every run, through
 [Shopify's Global Catalog](https://shopify.dev/docs/agents/catalog/global-catalog)
-and open-web search. Prices belong to the run that saw them; agents never search
-a stored catalogue. (The old one is still in the repo and is being removed.)
+and open-web search. Prices belong to the run that saw them; there is no
+stored catalogue.
 
 The rule is **machine-published data only** — catalog APIs, public
 JSON and schema.org data. Never scraping human-facing HTML, never working around
@@ -96,7 +96,7 @@ apps/
   server/      Hono API: ACP merchant endpoints, SSE stream, agent runtime
   web/         Next.js: live run view (console + dollhouse planned)
 packages/
-  schema/      Zod: the event model, product model, shared value objects
+  schema/      Zod: the event model, quotes, shared value objects
   guardian/    the OSS policy + audit gateway (standalone; not built yet)
 docs/          brief · playbook · plan · architecture · design · decisions
 ```
@@ -108,9 +108,8 @@ Requires **Node 22** and **pnpm**.
 ```bash
 pnpm install
 
-# set up the local database (SQLite) and seed a small demo catalog
+# set up the local database (SQLite)
 pnpm --filter @openhouse/server db:migrate
-pnpm --filter @openhouse/server db:seed
 
 # run everything (server + web)
 pnpm dev
@@ -118,26 +117,18 @@ pnpm dev
 
 The server listens on `http://localhost:3001` by default (`PORT` to override).
 
-### Try the checkout flow
+### Try a run
 
-With the server running, drive an ACP checkout end to end:
+Runs need an `ANTHROPIC_API_KEY` in `.env`, and each costs a few pence. Start one
+at `http://localhost:3000/runs`, or from the command line:
 
 ```bash
-# 1) create a checkout session for a catalog item
-CS=$(curl -s -X POST localhost:3001/checkout_sessions \
-  -H 'content-type: application/json' \
-  -d '{"items":[{"id":"demo-kettle","quantity":2}]}')
-echo "$CS"
-CS_ID=$(echo "$CS" | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])")
+# ends with the shop's own checkout link; nothing is bought
+pnpm --filter @openhouse/server run:brief "a stovetop kettle under £40" uk
 
-# 2) complete it with a shared payment token (fake handler in test mode)
-curl -s -X POST "localhost:3001/checkout_sessions/$CS_ID/complete" \
-  -H 'content-type: application/json' \
-  -d '{"payment_data":{"instrument":{"type":"card",
-       "credential":{"type":"spt","token":"spt_demo_123"}}}}'
+# ends with a test purchase; no real order exists
+pnpm --filter @openhouse/server run:brief "a stovetop kettle under £40" uk --sandbox
 ```
-
-You get back a `completed` session with a confirmed `order`.
 
 ## Configuration
 
@@ -151,6 +142,7 @@ keys are ever used — if code could move real money, it stops instead.
 | `ANTHROPIC_API_KEY` | Agent reasoning (product runtime) |
 | `STRIPE_SECRET_KEY` | Stripe **test** key for the ACP payment rail |
 | `LANGFUSE_*` | Optional dev-side tracing |
+| `OPENHOUSE_AGENT_PROFILE_URL` | Your public agent profile for Shopify; empty uses their development example |
 
 ## Development
 
