@@ -80,7 +80,8 @@ const AnalystShortlisted = defineEvent("analyst.shortlisted", "analyst", {
     z.object({
       quote_id: z.string(),
       title: z.string(),
-      score: z.number(),
+      // Null when the Analyst never scored it. A zero would be a judgment.
+      score: z.number().nullable(),
     }),
   ),
 });
