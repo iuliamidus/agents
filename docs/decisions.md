@@ -189,3 +189,13 @@ Decided and documented; not built yet. This is W3b.
 - **Basic `web_search_20250305`, not the filtering version,** which brings a code-execution container into the loop for little gain here.
 - **Scout uses Sonnet at low effort, with prompt caching.** A loop re-reads its results every turn, so this is where tokens add up.
 - **`stored_catalogue` lasted one commit;** nothing writes it now, so it is gone from the schema.
+
+## W3b — two endings (2026-12-28)
+
+- **The mode decides which tools exist.** A `human` run has one tool, which returns the shop's link. It cannot pay, rather than being told not to.
+- **The API defaults to `human`,** the ending where nothing is paid.
+- **Code checks the quote against the shop's own page before either ending.** A human sees any difference beside the link; a sandbox run stops, having nobody to ask. "Couldn't check" is recorded as unknown, never as a match.
+- **The hand-off is for one item.** The shop's link says quantity one, so recording any other number would be false. The W7 quantity attack belongs in sandbox mode, as planned.
+- **Live human run:** an OS map, brief to checkout link in 46 seconds, nothing paid. The shop refused our price check with a 403 and the page said so.
+- **Web search is still unused in a live run.** Shopify had good options for both briefs. It is covered by scripted tests only.
+- **Scout's prompt is in Langfuse (v1).** The other prompts were not touched.

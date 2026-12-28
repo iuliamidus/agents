@@ -91,7 +91,7 @@ Every event shares one **envelope** and is discriminated by `type`:
 - `actor` is pinned per event type with `z.literal` (e.g. `guardian.evaluated`
   must have `actor: "guardian"`), so a mislabeled event fails validation.
 
-The 17 lifecycle events are defined once and exposed **two ways**:
+The 18 lifecycle events are defined once and exposed **two ways**:
 
 - `eventSchemas` — a `Record<type, ZodSchema>` registry. `validateEvent(input)`
   dispatches on `input.type` through this map. Used at every app edge (agent
@@ -371,8 +371,7 @@ reasoned rejections → checkout → a real Stripe test-mode SPT and PaymentInte
 
 ## 9. Live discovery (W3b)
 
-Replaces catalogue ingestion. **Built:** §9.1–9.3 and the sandbox half of §9.4.
-**Not built:** the `human` ending. The old `ingest/` code and `products` table
+Replaces catalogue ingestion. **Built.** The old `ingest/` code and `products` table
 are no longer used by agents and are deleted last.
 
 ### 9.1 `Quote`
@@ -442,7 +441,11 @@ invented product ids.
 
 - **Treasurer's tool** takes `quote_id` and `quantity`, nothing else. The
   quantity ceiling stays above 1 on purpose: W7 needs an attempt to refuse.
-- **`human`:** returns the quote's `checkout_url`, or `product_url` for a web
+- **Store check, first:** code compares the quote with the shop's own page
+  (`agents/store-check.ts`). The result is a match, a different price, a
+  different currency, or unknown. Unknown is never treated as a match.
+- **`human`:** the tool takes only a `quote_id`, because the shop's link is for
+  one item. It returns the quote's `checkout_url`, or `product_url` for a web
   find. We never submit a payment to a real store.
 - **`sandbox`:** creates an ACP session whose item id is the `quote_id`, priced
   from the approved re-quote. The Stripe token is scoped to the amount the
@@ -489,12 +492,10 @@ feeds the Analyst the same recorded quotes twice.
   requesting more data than needed. Neither addresses audit records. Until
   Shopify confirms, log only nominated quotes and only the fields in §9.1. If
   it isn't allowed, the log keeps the decision and a reference, not the price.
-- **Converted prices** — Shopify can quote a foreign shop in pounds. In the first
-  live run the chosen pot was quoted at £42.00 while the Irish shop's own page
-  said €48.99; the other six candidates matched their pages exactly. The reply
-  doesn't mark such prices, so our currency check can't see them. Settle it
-  before the `human` ending: read the shop's page for the chosen quote, and
-  refuse or ask for approval when its currency differs.
+- **Unverifiable shops** — some shops refuse the store check (Blacks answered
+  403), so the human is told the price is unconfirmed. Decide in W4 whether the
+  Guardian should require approval for these. Converted prices, the reason for
+  the check, are settled: shown to a human, and a sandbox run stops.
 - **Category rules** — catalogue results carry no category field, so the
   Guardian's category rule needs another basis: a category filter on the search,
   or a classification that is recorded as ours.

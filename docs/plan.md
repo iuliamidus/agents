@@ -36,8 +36,8 @@ Guardian, never the console, never W9.
 3. ✅ **Schema:** `Quote`, run `mode`, the new and changed events; quotes passed
    by id; defects 1–3 fixed (2026-12-28).
 4. ✅ **Live Scout**, with limits on searches, pages and time (2026-12-28).
-5. **Checkout from quotes:** ✅ sandbox runs are priced from the quote. Still to
-   do: settle converted prices (`design.md` §11), then add the `human` ending.
+5. ✅ **Checkout from quotes, two endings,** and a check of the quote against the
+   shop's own page (2026-12-28).
 6. **Fix the defects** listed in `design.md` §12.
 7. **Delete** the `products` table, seed, `sources.yaml`, ingest CLI, Shopify
    feed adapter and page cache. Last, so there is always a working pipeline.

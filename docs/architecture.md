@@ -8,7 +8,7 @@ design, and `docs/decisions.md` is the running decision log.
 
 > **Target vs. today.** The diagram and data flow below describe the target:
 > agents that search live, with no stored product catalogue. Scout does search
-> live today. The `human` ending and the Guardian are not built, and the old
+> live today and both endings work. The Guardian is not built, and the old
 > catalogue is unused by agents but not yet deleted. The
 > [implementation status](#implementation-status) table says which is which.
 
@@ -51,7 +51,7 @@ apps/
       db.ts          db connection, migrations, in-memory test db
   web/               Next.js: /runs list, /runs/[id] live event log (console + house planned)
 packages/
-  schema/            Zod: event model (17 types), product and quote models, shared value objects
+  schema/            Zod: event model (18 types), product and quote models, shared value objects
   guardian/          the OSS policy + audit gateway (planned W4, TDD)
 docs/                brief, playbook, plan, architecture, design, decisions
 ```
@@ -160,7 +160,12 @@ with events written alongside, rather than being rebuilt from them (rule 2):
 | `human` | We return the store's own checkout link (or product page, for a web find). The human reviews and pays there | `handed_off`. We never claim it was paid |
 | `sandbox` | The approved quote goes through our ACP merchant and Stripe test mode. No real order exists | `purchased`, marked as sandbox |
 
-Both pass through the same Guardian. The amount it checks is the item price;
+Before either ending, our code reads the chosen item's price on the shop's own
+page and records it as `treasurer.store_checked`. In `human` mode any difference,
+or a page we couldn't read, is shown beside the link. A `sandbox` run stops if
+the price or currency differs, because there is nobody to ask.
+
+Both will pass through the same Guardian (W4). The amount it checks is the item price;
 in `human` mode the store sets shipping, tax and the final total at its own
 checkout, and the UI must say so.
 
@@ -170,7 +175,7 @@ What exists today (part-way through W3b). See `docs/plan.md` for the schedule.
 
 | Component | Status | Where |
 |---|---|---|
-| Event schema (17 lifecycle events, `Quote`, run mode) | ✅ built | `packages/schema` |
+| Event schema (18 lifecycle events, `Quote`, run mode) | ✅ built | `packages/schema` |
 | Agent pipeline (Intent → Scout → Analyst → Treasurer) | ✅ built, live end to end | `apps/server/src/agents` |
 | Analyst decline path | ✅ built, verified live | `apps/server/src/agents` |
 | ACP merchant endpoints (create/get/complete/cancel) | ✅ built (documented subset). Runs are priced from the quote; the HTTP endpoint still uses the `products` table | `apps/server/src/acp` |
@@ -180,7 +185,7 @@ What exists today (part-way through W3b). See `docs/plan.md` for the schedule.
 | Plain live event log (web) | ✅ built | `apps/web/app/runs` |
 | Stored catalogue + ingestion (JSON-LD, Shopify `products.json`) | ♻️ no longer used by agents; to be deleted in W3b | `apps/server/src/ingest`, `src/db` |
 | Live Scout, quotes passed by id | ✅ built; Shopify path verified live, web-search path tested with scripts only | `apps/server/src/agents/tools/scout.ts`, `src/sources` |
-| `human` ending | ⬜ W3b (next) | `apps/server/src/agents` |
+| Two endings, and the check against the shop's own page | ✅ built, both verified live | `apps/server/src/agents/tools`, `agents/store-check.ts` |
 | Guardian gateway (7 checks + audit) | ⬜ W4 | `packages/guardian` |
 | Console renderer | ⬜ W5 | `apps/web` |
 | House renderer (PixiJS) | ⬜ W6 | `apps/web` |
@@ -206,7 +211,7 @@ source of truth, never two implementations that can diverge.
 Every event shares the envelope `{ run_id, seq, ts, actor, type, payload }` and
 is validated against `packages/schema` before it reaches the stream, the DB, or
 either renderer. Items marked **new** or **changed** came with W3b's
-schema. Nothing emits the Guardian or `human` ones yet.
+schema. Nothing emits the Guardian ones yet.
 
 1. `run.created` (system) — the brief, region and currency. **Changed:** plus `mode` (`human` or `sandbox`).
 2. `brief.parsed` (system) — free text → structured `Intent`.
@@ -217,6 +222,7 @@ schema. Nothing emits the Guardian or `human` ones yet.
 7. `guardian.requoted` (guardian) — **new:** the price and availability fetched again, next to the original.
 8. `guardian.evaluated` (guardian) — all seven verdicts and the combined decision.
 9. The ending:
+   - both, first: `treasurer.store_checked` (treasurer) — **new:** the quote against the shop's own page.
    - `human`: `treasurer.checkout_handed_off` (treasurer) — **new:** the store link and the approved item amount.
    - `sandbox`: `treasurer.checkout_created`, then `treasurer.payment_authorized`. **Changed:** carries both the order id and the processor's payment id.
 10. `run.completed` (system) — **changed:** outcome `handed_off` or `purchased`, with the product and amount from step 9, not from the Analyst's choice.
