@@ -83,9 +83,19 @@ export const GuardianRule = z.enum([
 export type GuardianRule = z.infer<typeof GuardianRule>;
 
 // Per-rule verdict. `not_applicable` keeps the record complete: every rule
-// appears in every evaluation, even when it had nothing to say.
-export const RuleVerdict = z.enum(["pass", "fail", "needs_approval", "not_applicable"]);
+// appears in every evaluation, even when it had nothing to say. `warn` lets the
+// action go ahead but says there is something a person should see.
+export const RuleVerdict = z.enum(["pass", "warn", "fail", "needs_approval", "not_applicable"]);
 export type RuleVerdict = z.infer<typeof RuleVerdict>;
+
+// One rule's part of an evaluation.
+export const RuleResult = z.object({
+  rule: GuardianRule,
+  version: z.string(),
+  verdict: RuleVerdict,
+  detail: z.string(),
+});
+export type RuleResult = z.infer<typeof RuleResult>;
 
 // The combined outcome of an evaluation, after folding all rule verdicts together.
 export const Decision = z.enum(["allow", "deny", "needs_approval"]);

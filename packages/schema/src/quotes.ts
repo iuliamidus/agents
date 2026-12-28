@@ -49,3 +49,20 @@ export const Quote = z.object({
   fetched_at: z.string().datetime(),
 });
 export type Quote = z.infer<typeof Quote>;
+
+// The same item looked up again. A failed lookup is a different shape, so it
+// can't be mistaken for a price.
+export const FreshPrice = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("fetched"),
+    price: Money,
+    availability: Availability,
+    fetched_at: z.string().datetime(),
+  }),
+  z.object({ status: z.literal("unavailable"), reason: z.string() }),
+]);
+export type FreshPrice = z.infer<typeof FreshPrice>;
+
+// Whether the shop's own page agreed with the quote. `unknown` is not a match.
+export const StoreCheckResult = z.enum(["match", "price_differs", "currency_differs", "unknown"]);
+export type StoreCheckResult = z.infer<typeof StoreCheckResult>;

@@ -57,6 +57,8 @@ function summarize(event: Event): string {
     }
     case "guardian.evaluated":
       return `${event.payload.verdict} · ${event.payload.rules.length} rules checked`;
+    case "guardian.refused":
+      return `turned away: ${event.payload.reason}`;
     case "approval.requested":
       return `${event.payload.reason} (${event.payload.triggered_by})`;
     case "approval.granted":

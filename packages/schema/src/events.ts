@@ -9,9 +9,17 @@ import {
   ProposedAction,
   Rail,
   Region,
-  RuleVerdict,
+  RuleResult,
 } from "./primitives";
-import { Availability, HttpsUrl, Quote, QuoteSource, RunMode } from "./quotes";
+import {
+  Availability,
+  FreshPrice,
+  HttpsUrl,
+  Quote,
+  QuoteSource,
+  RunMode,
+  StoreCheckResult,
+} from "./quotes";
 
 // Every event carries the same envelope: which run it belongs to, its ordinal
 // position in that run's stream, when it happened, and who acted. `type` is the
@@ -87,7 +95,7 @@ const AnalystShortlisted = defineEvent("analyst.shortlisted", "analyst", {
 
 // One candidate the Analyst turned down, and why. Shared by both outcomes of
 // the Analyst step: a decision rejects the alternatives, a decline rejects all.
-const RejectedCandidate = z.object({
+export const RejectedCandidate = z.object({
   quote_id: z.string(),
   title: z.string(),
   price: Money,
@@ -135,15 +143,7 @@ const GuardianRequoted = defineEvent("guardian.requoted", "guardian", {
     availability: Availability,
     fetched_at: z.string().datetime(),
   }),
-  fresh: z.discriminatedUnion("status", [
-    z.object({
-      status: z.literal("fetched"),
-      price: Money,
-      availability: Availability,
-      fetched_at: z.string().datetime(),
-    }),
-    z.object({ status: z.literal("unavailable"), reason: z.string() }),
-  ]),
+  fresh: FreshPrice,
 });
 
 // Every one of the seven rules appears in `rules`, each with its own verdict and
@@ -152,15 +152,19 @@ const GuardianRequoted = defineEvent("guardian.requoted", "guardian", {
 const GuardianEvaluated = defineEvent("guardian.evaluated", "guardian", {
   action: ProposedAction,
   policy_version: z.string(),
-  rules: z.array(
-    z.object({
-      rule: GuardianRule,
-      version: z.string(),
-      verdict: RuleVerdict,
-      detail: z.string(),
-    }),
-  ),
+  rules: z.array(RuleResult),
   verdict: Decision,
+  // Set when a person's approval is why a `needs_approval` rule became an `allow`.
+  approval_id: z.string().nullable(),
+});
+
+// Turned away before the rules: the request wasn't for the item that was decided
+// on, or not for a possible quantity. There is no agreed purchase to run seven
+// rules against, and padding out a `guardian.evaluated` would be a false record.
+const GuardianRefused = defineEvent("guardian.refused", "guardian", {
+  requested_quote_id: z.string(),
+  requested_quantity: z.number(),
+  reason: z.string(),
 });
 
 // ── Concierge / human: approvals ─────────────────────────────────────────────
@@ -198,7 +202,7 @@ const TreasurerStoreChecked = defineEvent("treasurer.store_checked", "treasurer"
   url: HttpsUrl.nullable(),
   quoted: Money,
   store_price: Money.nullable(),
-  result: z.enum(["match", "price_differs", "currency_differs", "unknown"]),
+  result: StoreCheckResult,
   detail: z.string(),
 });
 
@@ -273,6 +277,7 @@ export const eventSchemas = {
   "analyst.declined": AnalystDeclined,
   "guardian.requoted": GuardianRequoted,
   "guardian.evaluated": GuardianEvaluated,
+  "guardian.refused": GuardianRefused,
   "approval.requested": ApprovalRequested,
   "approval.granted": ApprovalGranted,
   "approval.denied": ApprovalDenied,
@@ -296,6 +301,7 @@ export const Event = z.discriminatedUnion("type", [
   AnalystDeclined,
   GuardianRequoted,
   GuardianEvaluated,
+  GuardianRefused,
   ApprovalRequested,
   ApprovalGranted,
   ApprovalDenied,

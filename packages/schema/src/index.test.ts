@@ -160,6 +160,17 @@ const samples: Record<string, unknown> = {
         },
       ],
       verdict: "allow",
+      approval_id: null,
+    },
+  },
+  "guardian.refused": {
+    ...base,
+    actor: "guardian",
+    type: "guardian.refused",
+    payload: {
+      requested_quote_id: "q9",
+      requested_quantity: 1,
+      reason: "not the quote that was decided on",
     },
   },
   "approval.requested": {

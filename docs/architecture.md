@@ -49,7 +49,7 @@ apps/
       db.ts          db connection, migrations, in-memory test db
   web/               Next.js: /runs list, /runs/[id] live event log (console + house planned)
 packages/
-  schema/            Zod: event model (18 types), quote model, shared value objects
+  schema/            Zod: event model (19 types), quote, policy and audit models, shared value objects
   guardian/          the OSS policy + audit gateway (planned W4, TDD)
 docs/                brief, playbook, plan, architecture, design, decisions
 ```
@@ -173,7 +173,7 @@ What exists today (end of W3b). See `docs/plan.md` for the schedule.
 
 | Component | Status | Where |
 |---|---|---|
-| Event schema (18 lifecycle events, `Quote`, run mode) | ✅ built | `packages/schema` |
+| Event schema (19 lifecycle events, `Quote`, `Policy`, `AuditRecord`, run mode) | ✅ built | `packages/schema` |
 | Agent pipeline (Intent → Scout → Analyst → Treasurer) | ✅ built, live end to end | `apps/server/src/agents` |
 | Analyst decline path | ✅ built, verified live | `apps/server/src/agents` |
 | ACP merchant endpoints (create/get/complete/cancel) | ✅ built (documented subset). Items are `quote_id`s, priced from the event log | `apps/server/src/acp` |

@@ -3,7 +3,9 @@ import { type Event, type EventTypeName, eventSchemas } from "./events";
 
 export * from "./primitives";
 export * from "./quotes";
-export { Event, eventSchemas } from "./events";
+export * from "./policy";
+export * from "./audit";
+export { Event, eventSchemas, RejectedCandidate } from "./events";
 export type { EventTypeName } from "./events";
 
 // `event` is the fully-typed `Event` union, not `unknown`: validation is the one
