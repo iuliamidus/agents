@@ -8,8 +8,8 @@ summarizes and explains, it does not override it.
 
 Status: **W3b** built. A brief leads to a live search, a reasoned decision, and
 one of two endings: the shop's own checkout link, or a Stripe test payment.
-There is no stored catalogue. One thing is still to be confirmed live: a full run
-through web search (see `decisions.md`). **Next is W4**, the Guardian.
+There is no stored catalogue. Shopify and web search are both verified live.
+**Next is W4**, the Guardian: see `guardian-tests.md`.
 
 ---
 

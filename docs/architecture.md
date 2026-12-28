@@ -181,7 +181,7 @@ What exists today (end of W3b). See `docs/plan.md` for the schedule.
 | Run event stream (persisted + replay) | ✅ built | `apps/server/src/agents/routes.ts` |
 | Langfuse tracing + prompt management | ✅ built (committed fallbacks) | `apps/server/src/observability`, `src/prompts` |
 | Plain live event log (web) | ✅ built | `apps/web/app/runs` |
-| Live Scout, quotes passed by id | ✅ built; Shopify path verified live. Web search works live; a full run through it is not yet confirmed | `apps/server/src/agents/tools/scout.ts`, `src/sources` |
+| Live Scout, quotes passed by id | ✅ built; Shopify and web-search paths both verified live | `apps/server/src/agents/tools/scout.ts`, `src/sources` |
 | Two endings, and the check against the shop's own page | ✅ built, both verified live | `apps/server/src/agents/tools`, `agents/store-check.ts` |
 | Guardian gateway (7 checks + audit) | ⬜ W4 | `packages/guardian` |
 | Console renderer | ⬜ W5 | `apps/web` |
