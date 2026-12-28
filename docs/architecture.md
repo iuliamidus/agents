@@ -50,7 +50,7 @@ apps/
   web/               Next.js: /runs list, /runs/[id] live event log (console + house planned)
 packages/
   schema/            Zod: event model (19 types), quote, policy and audit models, shared value objects
-  guardian/          the OSS policy + audit gateway (planned W4, TDD)
+  guardian/          the OSS policy + audit gateway (built, not yet connected)
 docs/                brief, playbook, plan, architecture, design, decisions
 ```
 
@@ -183,7 +183,7 @@ What exists today (end of W3b). See `docs/plan.md` for the schedule.
 | Plain live event log (web) | ✅ built | `apps/web/app/runs` |
 | Live Scout, quotes passed by id | ✅ built; Shopify and web-search paths both verified live | `apps/server/src/agents/tools/scout.ts`, `src/sources` |
 | Two endings, and the check against the shop's own page | ✅ built, both verified live | `apps/server/src/agents/tools`, `agents/store-check.ts` |
-| Guardian gateway (7 checks + audit) | ⬜ W4 | `packages/guardian` |
+| Guardian gateway (7 checks + audit) | 🟡 built and tested; not yet connected to checkout (W4) | `packages/guardian` |
 | Console renderer | ⬜ W5 | `apps/web` |
 | House renderer (PixiJS) | ⬜ W6 | `apps/web` |
 | Concierge approvals + Issuing card rail | ⬜ W7 | — |

@@ -220,3 +220,6 @@ Decided and documented; not built yet. This is W3b.
 - **What a run has spent is worked out from the audit records,** not kept as a separate total that could disagree. Records are never edited, so using a permission and how it ended are new records pointing at the first.
 - **The audit store is synchronous,** so checking a budget and setting the money aside are one step. That is what stops two checkouts sharing one budget.
 - **Policies have no defaults and reject unknown fields.** A misspelt limit has to be an error, not a limit that was never enforced.
+- **The Guardian passes its suite without any test being changed.** Because it passed first time, 30 faults were put in on purpose: 26 were caught, one made no difference, and three showed missing tests, now added.
+- **Shop domains and blocked words are treated in opposite ways.** Words are tidied (accents, look-alike letters, invisible characters) so a disguise is seen through. Domains never are, because tidying would turn a fake shop into the listed one.
+- **An approval is spent when it lets something through,** even if that checkout then fails. Asking again is cheaper than one yes being used twice.

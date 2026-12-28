@@ -235,7 +235,14 @@ describe("an allow", () => {
     const denied = store.records()[0]?.record_id ?? "";
     expect(denied).not.toBe("");
     expect(guardian.redeem(denied, exact).ok).toBe(false);
+    expect(guardian.settle(denied, { status: "released", reason: "x" }).ok).toBe(false);
     expect(guardian.redeem("made-up", exact).ok).toBe(false);
+  });
+
+  it("can't be used after it was given back", async () => {
+    const { guardian, id } = await allowed();
+    expect(guardian.settle(id, { status: "released", reason: "changed my mind" }).ok).toBe(true);
+    expect(guardian.redeem(id, exact).ok).toBe(false);
   });
 
   it("can only be settled once, and as paid only if it was used", async () => {

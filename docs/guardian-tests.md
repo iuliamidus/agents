@@ -1,7 +1,7 @@
 # Guardian test plan (W4)
 
-**Status: agreed 2026-12-28. The tests are written and failing; the Guardian is
-not built.** The test files are now the reference, and this page the summary.
+**Status: agreed 2026-12-28. The Guardian is built and passes them. It is not yet
+connected to checkout.** The test files are now the reference, and this page the summary.
 
 The Guardian answers one question before each checkout: may this go ahead? It
 answers `allow`, `deny` or `needs_approval`, and records why.

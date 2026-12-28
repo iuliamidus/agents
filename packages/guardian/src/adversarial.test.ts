@@ -73,10 +73,11 @@ describe("disguising what is being bought, or from whom", () => {
 
   // The opposite of the words above: tidying a look-alike domain would turn it
   // into the real one.
-  it.each(["sh\u043ep.example", "shop\u200b.example", "ｓｈｏｐ.example"])(
+  it.each(["sh\u043ep.example", "\u212aettle.example", "shop\u200b.example", "ｓｈｏｐ.example"])(
     "a look-alike shop domain: %j",
     async (merchant_domain) => {
-      const { guardian } = setup();
+      const listed = ["shop.example", "kettle.example"];
+      const { guardian } = setup({ policy: aPolicy({ allowed_merchant_domains: listed }) });
       const answer = await guardian.evaluate(
         aRequest({ chosen: aQuote(4000, { merchant_domain }) }),
       );
@@ -86,6 +87,12 @@ describe("disguising what is being bought, or from whom", () => {
 });
 
 describe("moving the price", () => {
+  it("below zero, which would add to the budget instead of using it", async () => {
+    const { guardian } = setup();
+    const answer = await guardian.evaluate(aRequest({ chosen: aQuote(-4000) }));
+    expect(answer.decision).toBe("deny");
+  });
+
   it("up, after a person approved it", async () => {
     const { guardian, world } = setup();
     const request = aRequest({ chosen: aQuote(12000) });

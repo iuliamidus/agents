@@ -30,6 +30,7 @@ const table: Record<GuardianRule, Row[]> = {
   per_transaction_cap: [
     ["£150.00, exactly the cap", input(15000), "pass"],
     ["£150.01", input(15001), "fail"],
+    ["less than nothing", input(-4000), "fail"],
     ["two at £80", input(8000, { quantity: 2 }), "fail"],
     ["£149 when quoted, £151 now", input(14900, { fresh: freshAt(15100) }), "fail"],
     ["another currency", input(4000, { fresh: freshAt(0, { price: usd(4000) }) }), "fail"],
