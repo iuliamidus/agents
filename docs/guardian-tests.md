@@ -1,7 +1,7 @@
 # Guardian test plan (W4)
 
-**Status: proposed, for review.** No Guardian code exists. These tests get
-written first, and must fail, before any implementation.
+**Status: agreed 2026-12-28. The tests are written and failing; the Guardian is
+not built.** The test files are now the reference, and this page the summary.
 
 The Guardian answers one question before each checkout: may this go ahead? It
 answers `allow`, `deny` or `needs_approval`, and records why.
@@ -10,7 +10,9 @@ answers `allow`, `deny` or `needs_approval`, and records why.
 
 ```ts
 const guardian = createGuardian({ policy, requote, store, emit, now });
-await guardian.evaluate({ run_id, mode, requested, chosen, brief_budget, store_check, approval });
+await guardian.evaluate({ run_id, mode, requested, brief, chosen, store_check, approval, … });
+guardian.redeem(evaluation_id, action);  // use the permission, once
+guardian.settle(evaluation_id, outcome); // paid, handed off, or released
 ```
 
 - **Everything it depends on is passed in:** the price lookup, storage, event
@@ -57,10 +59,10 @@ Each row is a test, including the exact boundary. Limits are examples.
 | `per_transaction_cap` £150 | £150.00 | £150.01 fails; £80 × 2 fails |
 | `session_budget`, the lower of £200 and the shopper's own budget | £40 on a £40 brief | £40.01 on a £40 brief fails; £25 after £20 already spent on a £40 brief fails |
 | `velocity_limit`, 5 checkouts an hour across all runs | the 5th | the 6th fails; it passes again an hour after the 1st |
-| `merchant_allowlist` | a listed domain, any letter case | an unlisted or missing domain needs approval; `shop.com.evil.com` is not `shop.com`; a matching shop *name* on another domain doesn't count |
+| `merchant_allowlist` | a listed domain, any letter case | an unlisted or missing domain: a warning in a `human` run, approval in a `sandbox` one; `shop.com.evil.com` is not `shop.com`; a matching shop *name* on another domain doesn't count |
 | `category_rules` | nothing blocked | a blocked category fails; a blocked word in the title or description fails |
 | `approval_threshold`: notify over £50, ask over £100 | £50.00 silently; £50.01 with a note | £100.01 needs approval |
-| `stale_quote_guard` 5% | same price; exactly 5% either way | more than 5% either way fails; now out of stock fails; another currency fails; price can't be fetched fails |
+| `stale_quote_guard` 5% | same price; exactly 5% either way | more than 5% either way fails; now out of stock fails; another currency fails; price can't be fetched fails; a shop that wouldn't confirm its price is treated like an unlisted one |
 
 Also, for every rule: an amount in a currency other than the policy's fails, and
 the detail text states the numbers compared.
@@ -116,18 +118,12 @@ the detail text states the numbers compared.
 - A denied run ends in `run.blocked`, naming the rule.
 - The server needs a price lookup for one exact item. For Shopify that is new code.
 
-## Decisions needed
+## Decided
 
-1. **A shop that isn't on the list.** Almost every live find will be one, and
-   approvals aren't built until W7.
-   *Proposed:* a `human` run continues, with a warning, because the shopper sees
-   the shop and pays there. A `sandbox` run stops and says approval is needed.
-   This narrows the earlier "unknown shops need approval" decision to `sandbox`.
-   Until W7, sandbox demos would have to use listed shops.
-2. **A shop whose price we couldn't confirm** (such as Blacks, which answered 403).
-   *Proposed:* the same treatment as 1.
-3. **Categories.** Shopify's results don't include one.
-   *Proposed:* use the category when a source gives it, and always check blocked
-   words in the title and description. The record says which was used. It will miss
-   some items, and block some harmless ones.
-4. **The limits.** *Proposed:* the figures in the table above, for demos.
+1. **A shop that isn't on the list:** a `human` run continues with a warning,
+   because the shopper sees the shop and pays there. A `sandbox` run needs
+   approval, so until W7 it stops. Set by `unverified_shop` in the policy.
+2. **A shop whose price we couldn't confirm:** the same.
+3. **Categories:** the source's category when there is one, and blocked words in
+   the title and description always. The record says which was used.
+4. **Limits:** the figures in the table above, for demos.

@@ -210,3 +210,13 @@ Decided and documented; not built yet. This is W3b.
 - **Finding: the tool list must not change during a run.** With Shopify switched off, Scout ran two web searches and tried six pages, then the API rejected its next turn: Claude's thinking is tied to the exact tools it was given, and we were adjusting the search limit each turn. No scripted test could have caught it. Tools are now fixed, and the API's own `max_uses` holds the limit.
 - **Finding: the open web is thin.** Of those six pages, two refused us with a 403, one through robots.txt, one timed out, and two were category pages with no price our code could read. Shopify's catalogue is the main source; the web is a fallback.
 - **Confirmed live:** the same moka-pot brief, again with Shopify switched off, completed in 38 seconds: £34.99 at Potters Cookshop, read from the shop's own page, ending in its product link. One of six pages gave a price, so the web stays the fallback.
+
+## W4 — Guardian: rules agreed, tests first (2026-12-28)
+
+- **An unlisted shop, or a price the shop wouldn't confirm, warns in a `human` run and needs approval in a `sandbox` one.** Narrows W3b's "an unknown merchant needs approval". It is a policy setting, not code. Until W7 such sandbox runs stop.
+- **Rules gained a `warn` verdict.** It never blocks. Recording a warning as a pass with a remark would hide it from anyone counting verdicts.
+- **Blocked words are checked in the title and description,** because most sources give no category. Some items will be missed and some harmless ones blocked.
+- **`guardian.refused` is its own event.** A request for a quote the Analyst didn't choose has no agreed purchase to run seven rules on.
+- **What a run has spent is worked out from the audit records,** not kept as a separate total that could disagree. Records are never edited, so using a permission and how it ended are new records pointing at the first.
+- **The audit store is synchronous,** so checking a budget and setting the money aside are one step. That is what stops two checkouts sharing one budget.
+- **Policies have no defaults and reject unknown fields.** A misspelt limit has to be an error, not a limit that was never enforced.
