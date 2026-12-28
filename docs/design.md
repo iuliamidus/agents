@@ -390,7 +390,10 @@ One live price, seen once, by one run:
 | `product_url`, `checkout_url` | exactly as returned; `checkout_url` is null for web finds |
 | `fetched_at` | when the network call returned, never when we stored it |
 
-A quote in a currency other than the run's is dropped, as today. Nothing converts.
+A quote in a currency other than the run's is dropped, as today. Nothing in our
+code converts. The catalogue does return the odd foreign-currency result even
+when asked for GBP, so the check is needed there too. It also applies the price
+ceiling in USD at its own exchange rate, so the budget is checked again in code.
 
 ### 9.2 Scout as a search agent
 
@@ -399,11 +402,15 @@ A bounded, hand-rolled tool loop, the same shape as the Treasurer's:
 - **`search_catalog`** — our code calls the
   [Shopify Global Catalog](https://shopify.dev/docs/agents/catalog/global-catalog)
   (`https://catalog.shopify.com/api/ucp/mcp`, JSON-RPC) with the query, price
-  ceiling, currency and ships-to country. Each request names a public agent
-  profile URL.
+  ceiling, currency and ships-to country. No token; each request names a public
+  agent profile URL. A quote is for one **variant** (a size, a colour), and
+  `lookup_catalog` with that variant id is the re-quote.
 - **`web_search`** — Claude's server-side search, for finding pages.
 - **`read_product_page`** — our fetcher, then the existing JSON-LD reader. Never
-  rendered HTML, robots.txt enforced, no cache.
+  rendered HTML, robots.txt enforced, no cache. Two traps seen live: a page may
+  list several variants at different prices, so the reader must match the exact
+  one; and stores may price by the visitor's location, so a server outside the
+  UK can be shown USD.
 - **`nominate`** — ends the search with a list of `quote_id`s and is the only
   way a candidate reaches the Analyst.
 
@@ -470,12 +477,14 @@ feeds the Analyst the same recorded quotes twice.
   before any real-money mode; accepted-not-enforced in test mode today).
 - **Audit store shape** — the append-only audit record table (W4) and whether
   the event log and audit records share a table or are separate.
-- **Shopify access** — its catalogue page says an agent profile is enough; its
-  authentication guide describes a bearer token. One live call settles it.
 - **Keeping quoted prices** — Shopify's usage guidelines cap price caching at 10
-  minutes and forbid building a standing product database. An audit record is
-  neither in spirit, but the terms need reading before we rely on that. If it
-  isn't allowed, the log keeps the decision and a reference, not the price.
+  minutes, and its API terms (§2.3.14) forbid building a product index or
+  requesting more data than needed. Neither addresses audit records. Until
+  Shopify confirms, log only nominated quotes and only the fields in §9.1. If
+  it isn't allowed, the log keeps the decision and a reference, not the price.
+- **Category rules** — catalogue results carry no category field, so the
+  Guardian's category rule needs another basis: a category filter on the search,
+  or a classification that is recorded as ours.
 - **Old runs** — `loadEvents` silently skips stored events that no longer match
   the schema, so changing event shapes would quietly empty past runs. Decide
   between versioning events and resetting local data, and make a skipped event
@@ -483,8 +492,10 @@ feeds the Analyst the same recorded quotes twice.
 - **Who counts as human** — approvals need a credential agents never hold, yet
   the project has no user accounts by design.
 - **Final total** — in `human` mode shipping and tax are set at the store, after
-  the Guardian has ruled on the item price. Decide whether an unknown shipping
-  cost should itself require approval.
+  the Guardian has ruled on the item price. The catalogue gives shipping
+  estimates, but not for every item, and some look wrong for the public (one was
+  titled "Free Standard (Staff)"). Decide whether unknown shipping should itself
+  require approval.
 
 Settled by W3b: *intent reproducibility*. Comparisons replay recorded quotes
 (§9.5), so the parser no longer has to produce identical terms twice.

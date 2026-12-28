@@ -156,3 +156,12 @@ Decided and documented; not built yet. This is W3b.
 
 - Defects found are listed in `design.md` §12. The one that matters most: the audit trail can report the Analyst's choice as the purchase when something else was bought.
 - **Doc corrections:** `architecture.md` listed a `static-file` adapter that was never built (only the event schema's enum mentions it), counted 14 events where there are 15, and gave the wrong path for `discover.ts`. The README still described the agent pipeline as in progress.
+
+## Live source test (2026-12-28)
+
+- **Shopify's Global Catalog works, with no token.** Two UK searches ("warm wool jumper", "cast iron dutch oven") and one re-quote all succeeded in under a second each, sending only a profile URL. The test used Shopify's example profile; we host our own before shipping. This settles the token question raised in the pivot entry.
+- **It fixes the case that started the Analyst's decline path:** the dutch-oven brief found nothing suitable in the stored catalogue, and live search returned five dutch ovens, four of them in GBP.
+- **Prices held up on a small sample.** Four of ten could be compared in the same currency for the same variant, and all four matched the store. The rest couldn't be compared: some stores served our location another currency, others published no JSON-LD.
+- **The page reader needs work before it can re-quote.** Reading a page's first price gave £34.95 for an item whose exact variant costs £54.95. A Guardian relying on that would have blocked a good purchase, so quotes and re-quotes are per variant.
+- **Foreign-currency results slip through** (one ZAR item in ten), so our own currency check stays.
+- **Not settled:** Shopify's API terms don't say whether quoted prices may be kept in an audit record.

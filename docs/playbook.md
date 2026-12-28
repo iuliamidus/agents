@@ -13,7 +13,7 @@ Some of these have lead times. Do 0.1 immediately.
 2. **Anthropic API key** — this is for the *product's runtime* (the Scout/Analyst/Treasurer agents call the API from your server). Separate from your Claude Code login.
 3. **GitHub** — create the public repo now (empty). Public from day one, per the brief.
 4. **Fly.io or Railway** account (deploy target, W8). **Langfuse** cloud account (free tier). **ElevenLabs** can wait until W10.
-5. **Live product sources (W3b):** Shopify's Global Catalog asks each request to name a public *agent profile*, a small JSON file served over HTTPS with no redirects. Host one you control. Whether a token is also needed is the first thing W3b tests. The Etsy Open API key is only for the future seller-side agent (brief §10.3).
+5. **Live product sources (W3b):** Shopify's Global Catalog asks each request to name a public *agent profile*, a small JSON file served over HTTPS with no redirects. Host one you control. No token is needed (tested 2026-12-28). The Etsy Open API key is only for the future seller-side agent (brief §10.3).
 
 ### 0.2 Local environment
 ```bash
@@ -269,7 +269,7 @@ the structured intent (item, constraints, budget, preferences).
 ### W3b — Live discovery (inserted 2026-12-28)
 **Objective:** agents search live sources, pass quotes by id, and finish in one of two endings. No stored catalogue. Design: `docs/design.md` §9.
 
-**Session 1 — prove the source.** Before any product code:
+**Session 1 — prove the source.** ✅ Done 2026-12-28; results in `docs/decisions.md`. The prompt used:
 ```
 Fetch and read https://shopify.dev/docs/agents/catalog/global-catalog and the
 authentication and usage-guideline pages it links to. Then make one live

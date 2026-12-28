@@ -29,10 +29,10 @@ Guardian, never the console, never W9.
 
 ## W3b in order
 
-1. **Prove the source.** Run one live Shopify Global Catalog search. Its docs
-   disagree on whether a bearer token is needed. If it can't be made to work,
-   stop and revisit the source choice before building anything on it.
-2. **Check the terms** on keeping quoted prices in the audit log (`design.md` §11).
+1. ✅ **Prove the source** (2026-12-28). Shopify's Global Catalog works live for a
+   UK buyer with no token. Results in `decisions.md`.
+2. **Settle the terms** on keeping quoted prices in the audit log. Shopify's API
+   terms don't address it (`design.md` §11), so ask them or log less.
 3. **Schema:** `Quote`, run `mode`, the new and changed events. Own commit.
 4. **Live Scout**, with limits on searches, pages and time.
 5. **Checkout from quotes:** the ACP merchant prices from a `quote_id`; add the
