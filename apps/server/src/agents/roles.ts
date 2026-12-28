@@ -14,7 +14,7 @@
 //   treasurer model      tool use is the surface W7's injection demo needs
 
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Intent, Quote } from "@openhouse/schema";
+import type { Event, Intent, Quote } from "@openhouse/schema";
 import { REGIONS, type Region, type RunMode } from "@openhouse/schema";
 import { z } from "zod/v4";
 import { getPrompt } from "../prompts/index.js";
@@ -165,6 +165,12 @@ async function recordWebSearches(
 
 // ── Analyst ─────────────────────────────────────────────────────────────────
 
+export const NO_REASON_GIVEN = "The Analyst gave no reason for passing this over.";
+type Rejection = Extract<
+  Event,
+  { type: "analyst.decided" }
+>["payload"]["alternatives_rejected"][number];
+
 export async function runAnalyst(
   ctx: AgentContext,
   llm: LlmClient,
@@ -195,21 +201,34 @@ export async function runAnalyst(
   const byId = new Map(candidates.map((c) => [c.quote_id, c]));
   // Rejections of things that were actually offered. Silently dropping one the
   // model invented is right: the record should not contain products nobody saw.
-  const rejected = out.alternatives_rejected.flatMap((alt) => {
+  const explained = new Set<string>();
+  const rejected: Rejection[] = out.alternatives_rejected.flatMap((alt) => {
     const p = byId.get(alt.product_id);
-    return p
-      ? [
-          {
-            quote_id: p.quote_id,
-            title: p.title,
-            price: p.price,
-            score: alt.score,
-            reason: alt.reason,
-          },
-        ]
-      : [];
+    if (!p || p.quote_id === out.chosen_product_id || explained.has(p.quote_id)) return [];
+    explained.add(p.quote_id);
+    return [
+      {
+        quote_id: p.quote_id,
+        title: p.title,
+        price: p.price,
+        score: alt.score,
+        reason: alt.reason,
+      },
+    ];
   });
-  const rejectedScore = new Map(rejected.map((r) => [r.quote_id, r.score ?? 0]));
+  // Anything passed over in silence is recorded as exactly that. Writing a reason
+  // for it would be our words under the Analyst's name.
+  for (const p of candidates) {
+    if (p.quote_id === out.chosen_product_id || explained.has(p.quote_id)) continue;
+    rejected.push({
+      quote_id: p.quote_id,
+      title: p.title,
+      price: p.price,
+      score: null,
+      reason: NO_REASON_GIVEN,
+    });
+  }
+  const rejectedScore = new Map(rejected.map((r) => [r.quote_id, r.score]));
 
   // Declining is a decision, not a failure: the Analyst looked and found nothing
   // worth buying. The run ends there, blocked with the Analyst's own reason.
@@ -222,7 +241,7 @@ export async function runAnalyst(
         shortlisted: candidates.map((c) => ({
           quote_id: c.quote_id,
           title: c.title,
-          score: rejectedScore.get(c.quote_id) ?? 0,
+          score: rejectedScore.get(c.quote_id) ?? null,
         })),
       },
     });
@@ -251,7 +270,7 @@ export async function runAnalyst(
       shortlisted: candidates.map((c) => ({
         quote_id: c.quote_id,
         title: c.title,
-        score: c.quote_id === chosen.quote_id ? out.score : (rejectedScore.get(c.quote_id) ?? 0),
+        score: c.quote_id === chosen.quote_id ? out.score : (rejectedScore.get(c.quote_id) ?? null),
       })),
     },
   });

@@ -30,6 +30,9 @@ export function useRunStream(runId: string): { events: Event[]; connected: boole
         return;
       }
       const event = result.event;
+      // The server ends the stream with the run. Without this the browser would
+      // take that for a dropped connection and replay the whole run every few seconds.
+      if (event.type === "run.completed" || event.type === "run.blocked") source.close();
       setEvents((prev) =>
         // The stream replays persisted events before subscribing to live ones,
         // so a client that connects late still sees the whole run. That overlap

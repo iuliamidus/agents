@@ -18,10 +18,16 @@ export interface Emitter {
   recorded(): Event[];
 }
 
-export function createEmitter(db: Db, runId: string, listener?: EventListener): Emitter {
+export function createEmitter(
+  db: Db,
+  runId: string,
+  listener?: EventListener,
+  /** Where to continue from, when closing a run another process started. */
+  firstSeq = 0,
+): Emitter {
   // `seq` is assigned here and nowhere else. A single writer per run keeps it a
   // dense, gapless ordinal; the unique index on (run_id, seq) is the backstop.
-  let seq = 0;
+  let seq = firstSeq;
   const recorded: Event[] = [];
 
   return {

@@ -215,6 +215,10 @@ export async function completeCheckoutSession(
   if (session.status === "completed" || session.status === "canceled") {
     return { status: 409, body: errorBody("conflict", `session is ${session.status}`) };
   }
+  // The price was only promised until then.
+  if (Date.parse(session.expires_at) <= Date.now()) {
+    return { status: 409, body: errorBody("session_expired", "session has expired") };
+  }
   if (session.status !== "ready_for_payment") {
     return {
       status: 422,

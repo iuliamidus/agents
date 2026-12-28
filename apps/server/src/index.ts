@@ -7,6 +7,7 @@ import "./preflight.js";
 import { flushTracing, tracingEnabled } from "./observability/instrumentation.js";
 
 import { serve } from "@hono/node-server";
+import { closeAbandonedRuns } from "./agents/abandoned.js";
 import { llmFromEnv } from "./agents/llm.js";
 import { createApp } from "./app.js";
 import { createDb } from "./db.js";
@@ -23,7 +24,21 @@ const payments = stripeHandlerFromEnv() ?? undefined;
 // rather than failing somewhere deeper.
 const llm = llmFromEnv();
 
-const app = createApp({ db: createDb(), payments, llm });
+const db = createDb();
+const app = createApp({ db, payments, llm });
+
+// Now, and every minute after: a run that died just before a restart only counts
+// as abandoned once it has been silent for a while.
+async function sweep(): Promise<void> {
+  try {
+    const closed = await closeAbandonedRuns(db);
+    if (closed.length > 0) console.warn(`closed abandoned run(s): ${closed.join(", ")}`);
+  } catch (err) {
+    console.error("could not check for abandoned runs:", err);
+  }
+}
+void sweep();
+setInterval(() => void sweep(), 60_000).unref();
 
 const port = Number(process.env.PORT ?? 3001);
 serve({ fetch: app.fetch, port }, ({ port }) => {

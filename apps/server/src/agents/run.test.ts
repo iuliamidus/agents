@@ -7,6 +7,7 @@ import { FakePaymentHandler } from "../payments/handler.js";
 import { aListing } from "../sources/__fixtures__/listing.js";
 import type { LiveSources } from "../sources/index.js";
 import type { LlmClient, LlmRequest } from "./llm.js";
+import { NO_REASON_GIVEN } from "./roles.js";
 import { startRun } from "./run.js";
 
 // A scripted model. The pipeline is driven entirely through the LlmClient seam,
@@ -283,6 +284,44 @@ describe("startRun — happy path", () => {
     expect(payload.rationale).toContain("merino");
     expect(payload.alternatives_rejected).toHaveLength(1);
     expect(payload.alternatives_rejected[0].reason).toContain("Lambswool");
+  });
+});
+
+describe("what the Analyst left out", () => {
+  const rejections = async (rejected: Array<{ product_id: string; reason: string }>) => {
+    const { runId } = await startRun({
+      db,
+      llm: new ScriptedLlm({ chosenId: "uk:jumper", rejected }),
+      payments: new FakePaymentHandler(),
+      sources,
+      brief: "a warm wool jumper",
+      region: "uk",
+      mode: "sandbox",
+      listener: capture,
+    });
+    const row = db
+      .select()
+      .from(events)
+      .all()
+      .find((e) => e.runId === runId && e.type === "analyst.decided");
+    return JSON.parse(row?.payloadJson ?? "{}").alternatives_rejected;
+  };
+
+  it("records a candidate passed over in silence as exactly that", async () => {
+    expect(await rejections([])).toEqual([
+      expect.objectContaining({
+        quote_id: quoteIdFor("uk:jumper2"),
+        score: null,
+        reason: NO_REASON_GIVEN,
+      }),
+    ]);
+  });
+
+  it("never lists the chosen item, or one item twice, among the rejected", async () => {
+    const twice = { product_id: "uk:jumper2", reason: "thinner" };
+    const found = await rejections([{ product_id: "uk:jumper", reason: "?" }, twice, twice]);
+    expect(found).toHaveLength(1);
+    expect(found[0].reason).toBe("thinner");
   });
 });
 

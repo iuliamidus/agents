@@ -5,7 +5,7 @@
 // Nothing is streamed that is not also persisted.
 
 import { type Event, Region, RunMode, validateEvent } from "@openhouse/schema";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, gt } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
@@ -24,58 +24,41 @@ const CreateRunRequest = z.object({
   mode: RunMode.default("human"),
 });
 
-// In-process fan-out. One entry per run currently being watched; a run with no
-// listeners simply has none. Deliberately not a queue or a broker — the events
-// are already durable in SQLite, and this only shortens the wait for a live
-// viewer (CLAUDE.md rule 3 bans Redis for exactly this temptation).
-type Subscriber = (event: Event) => void;
-const subscribers = new Map<string, Set<Subscriber>>();
-
-function publish(runId: string, event: Event): void {
-  for (const fn of subscribers.get(runId) ?? []) fn(event);
-}
-
-function subscribe(runId: string, fn: Subscriber): () => void {
-  const set = subscribers.get(runId) ?? new Set();
-  set.add(fn);
-  subscribers.set(runId, set);
-  return () => {
-    set.delete(fn);
-    if (set.size === 0) subscribers.delete(runId);
-  };
-}
-
 // Read a run's persisted events in order. `seq` is the ordinal, so ordering never
 // depends on timestamps.
 //
 // A stored event that no longer validates means the schema moved under an old
 // run. It is skipped, because a partly readable trail beats an unreadable one,
 // but it is counted: a trail with a hole in it must not look complete.
-function loadEvents(db: Db, runId: string): { events: Event[]; unreadable: number } {
+function loadEvents(
+  db: Db,
+  runId: string,
+  afterSeq = -1,
+): { events: Event[]; unreadable: number; lastSeq: number } {
   let unreadable = 0;
-  const readable = db
+  const rows = db
     .select()
     .from(events)
-    .where(eq(events.runId, runId))
+    .where(and(eq(events.runId, runId), gt(events.seq, afterSeq)))
     .orderBy(events.seq)
-    .all()
-    .flatMap((row) => {
-      const result = validateEvent({
-        run_id: row.runId,
-        seq: row.seq,
-        ts: row.ts,
-        actor: row.actor,
-        type: row.type,
-        payload: JSON.parse(row.payloadJson),
-      });
-      if (result.ok) return [result.event];
-      unreadable++;
-      return [];
+    .all();
+  const readable = rows.flatMap((row) => {
+    const result = validateEvent({
+      run_id: row.runId,
+      seq: row.seq,
+      ts: row.ts,
+      actor: row.actor,
+      type: row.type,
+      payload: JSON.parse(row.payloadJson),
     });
+    if (result.ok) return [result.event];
+    unreadable++;
+    return [];
+  });
   if (unreadable > 0) {
     console.warn(`run ${runId}: ${unreadable} stored event(s) no longer match the schema`);
   }
-  return { events: readable, unreadable };
+  return { events: readable, unreadable, lastSeq: rows.at(-1)?.seq ?? afterSeq };
 }
 
 export function createRunRoutes(
@@ -116,7 +99,6 @@ export function createRunRoutes(
       mode,
       runId,
       sources,
-      listener: (event) => publish(event.run_id, event),
     }).catch((err) => {
       // startRun records its own failures as run.blocked events; this only
       // catches a failure to even start one, which must not become an
@@ -140,36 +122,28 @@ export function createRunRoutes(
     return c.json({ run, events, unreadable_events: unreadable });
   });
 
+  // The stream is the log, read forwards: whatever is new since the last look,
+  // until the run is over. There is no separate live channel to fall out of step
+  // with it, so a viewer who connects late, or while events are being written, or
+  // from another process, misses nothing. Both renderers depend on this.
   app.get("/runs/:id/events", (c) => {
     const id = c.req.param("id");
-    return streamSSE(c, async (stream) => {
-      // Replay what already happened before subscribing, so a client that
-      // connects late still sees the whole run. Both renderers depend on this:
-      // a trail you can only watch live is not a trail.
-      const seen = new Set<number>();
-      for (const event of loadEvents(db, id).events) {
-        seen.add(event.seq);
-        await stream.writeSSE({ event: event.type, data: JSON.stringify(event) });
-      }
+    const statusOf = () => db.select().from(runs).where(eq(runs.id, id)).get()?.status;
+    if (!statusOf()) return c.json({ error: "not found" }, 404);
 
-      const queue: Event[] = [];
-      const unsubscribe = subscribe(id, (event) => queue.push(event));
-      try {
-        while (!stream.aborted) {
-          const next = queue.shift();
-          if (next) {
-            if (!seen.has(next.seq)) {
-              seen.add(next.seq);
-              await stream.writeSSE({ event: next.type, data: JSON.stringify(next) });
-            }
-            continue;
-          }
-          const run = db.select().from(runs).where(eq(runs.id, id)).get();
-          if (run && run.status !== "running") return;
-          await stream.sleep(250);
+    return streamSSE(c, async (stream) => {
+      let seen = -1;
+      while (!stream.aborted) {
+        // Status before events. The other way round, a run that finished between
+        // the two reads would lose its last events.
+        const finished = statusOf() !== "running";
+        const next = loadEvents(db, id, seen);
+        for (const event of next.events) {
+          await stream.writeSSE({ event: event.type, data: JSON.stringify(event) });
         }
-      } finally {
-        unsubscribe();
+        seen = next.lastSeq;
+        if (finished) return;
+        await stream.sleep(250);
       }
     });
   });
