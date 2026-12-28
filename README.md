@@ -5,12 +5,12 @@ but every action passes through a policy-and-audit gateway (the *Guardian*), and
 every step is emitted as one typed event that drives two synchronized views: a
 playful **dollhouse** and an enterprise **audit console**.
 
-> Status: early build. The event schema, product/catalog model, and the ACP
-> merchant checkout endpoints (test mode) are done. The agent pipeline, the
-> Guardian, and the two renderers are in progress. See
-> [`docs/plan.md`](docs/plan.md) for the weekend-by-weekend roadmap and
-> [`docs/architecture.md`](docs/architecture.md#implementation-status) for
-> what exists today.
+> **Status: early build.** Working today: the typed event stream, the agent
+> pipeline (Intent → Scout → Analyst → Treasurer), ACP checkout on Stripe test
+> mode, and a plain live view of each run. **Next:** replacing the stored
+> product catalogue with live search, then the Guardian, then the two views.
+> See the [plan](docs/plan.md) and
+> [what exists today](docs/architecture.md#implementation-status).
 
 ---
 
@@ -32,21 +32,30 @@ on it. Open House is a working demo of that layer, built around three ideas:
    is fooled (e.g. by a prompt-injected product listing), the gateway holds.
 3. **Real protocol, real rails.** The merchant side speaks the
    [Agentic Commerce Protocol](https://www.agenticcommerce.dev) and settles
-   through Stripe (test mode).
+   through Stripe (test mode). On a real store, the agents stop at the checkout
+   link and a human pays.
 
 ## How it works
+
+This is the target design; live search and the Guardian are not built yet.
 
 ```
 Human brief
    │
    ▼
-Scout ──► Analyst ──► Treasurer ──►  ACP merchant endpoints ──► Stripe (test)
-(find)    (choose)    (check out)         │
-   │         │            │               │
-   └─────────┴────────────┴──► Guardian (7 checks + audit) ──► verdict
-                                          │
-              every step ► one typed event ► SSE stream ► House view + Console view
+Scout ──────► Analyst ──────► Treasurer ──────► Guardian ──────► one of two endings
+searches      picks one,      asks to           fetches the      human:   store checkout link
+live stores   or declines     check out         price again,     sandbox: ACP + Stripe test
+                                                runs 7 checks
+   │             │               │                 │                 │
+   └─────────────┴───────────────┴────────┬────────┴─────────────────┘
+                                          ▼
+              one typed event per step ► SQLite ► live stream ► House view + Console view
 ```
+
+Agents never handle prices directly. Code records each live price as a *quote*,
+and agents pass only its id, so a model can't invent or change what something
+costs.
 
 The agents are a **hand-rolled sequential loop** (no agent framework) so the
 decision logic stays readable — it's the teaching surface of the project.
@@ -55,19 +64,17 @@ Full detail: [`docs/architecture.md`](docs/architecture.md) (the map) and
 
 ## Where the products come from
 
-Scout doesn't shop a single hard-coded store. Catalog **ingestion is a
-pluggable adapter pattern** normalizing every source into one canonical
-`Product` type (with provenance), driven by a config file (`sources.yaml`):
+**Planned (next):** Scout searches live on every run, through
+[Shopify's Global Catalog](https://shopify.dev/docs/agents/catalog/global-catalog)
+and open-web search. Prices belong to the run that saw them; there is no stored
+catalogue.
 
-- **schema.org JSON-LD adapter** — reads the structured product data that a
-  broad swath of e-commerce sites publish, from a list of page URLs.
-- **Shopify `products.json` adapter** — reads any Shopify store's public product
-  endpoint, so you can point Scout at *many independent stores* at once.
+**Today:** Scout searches a local SQLite catalogue, filled from the stores in
+`apps/server/sources.yaml`, with optional open-web discovery per run.
 
-The rule: **machine-published data only** (structured feeds, public JSON
-endpoints, authenticated APIs) — never human-facing HTML scraping, never working
-around robots.txt. Open-web product *search* (via a search/shopping API that
-returns structured results) is a planned extension of the same adapter pattern.
+Either way the rule is **machine-published data only** — catalog APIs, public
+JSON and schema.org data. Never scraping human-facing HTML, never working around
+robots.txt.
 
 ## The Guardian's seven controls
 
@@ -76,13 +83,13 @@ returns structured results) is a planned extension of the same adapter pattern.
 | 1 | Per-transaction cap | Block a single purchase above a limit |
 | 2 | Session budget | Block once cumulative spend for a run exceeds its budget |
 | 3 | Velocity limit | Block too-many-purchases-too-fast |
-| 4 | Merchant allowlist | Only buy from approved merchants |
+| 4 | Merchant allowlist | Merchants not on the list need human approval |
 | 5 | Category rules | Allow/deny by product category |
 | 6 | Tiered approval thresholds | auto / notify / require-human above set amounts |
 | 7 | Stale-quote guard | Block if price/availability moved since Scout's quote |
 
 Controls 1–6 are the commodity spend controls; #7 (stale-quote) is the
-differentiator. Every evaluation records **all seven** rules (with a per-rule
+differentiator: the price is fetched again just before checkout. Every evaluation records **all seven** rules (with a per-rule
 version and verdict) so the audit trail never has a silent gap.
 
 ## Repository layout
@@ -90,10 +97,10 @@ version and verdict) so the audit trail never has a silent gap.
 ```
 apps/
   server/      Hono API: ACP merchant endpoints, SSE stream, agent runtime
-  web/         Next.js: audit console + dollhouse renderer
+  web/         Next.js: live run view (console + dollhouse planned)
 packages/
   schema/      Zod: the event model, product model, shared value objects
-  guardian/    the OSS policy + audit gateway (standalone)
+  guardian/    the OSS policy + audit gateway (standalone; not built yet)
 docs/          brief · playbook · plan · architecture · design · decisions
 ```
 

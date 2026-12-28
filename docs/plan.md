@@ -1,22 +1,57 @@
-# Open House — 10-Weekend Plan
+# Open House — Weekend Plan
 
-Transcribed from `docs/brief.md` §8 ("Revised weekend plan"). Each weekend is
-10+ hrs. **Objective** = what gets built; **Definition of done** = the "ship
-line" that closes the weekend. Tag each weekend `w1`…`w10` on merge to `main`.
+Transcribed from `docs/brief.md` §8. Each weekend is 10+ hrs. **Objective** =
+what gets built; **Definition of done** = the "ship line" that closes the
+weekend. Tag each weekend `w1`…`w10` on merge to `main`.
+
+**Where we are:** W1–W3 are done. **W3b is next.** It was inserted on 2026-12-28
+when the project moved from a stored catalogue to live search. Later weekends
+keep their numbers, because the decision log, tags and code refer to them; they
+just start one weekend later.
 
 | Wknd | Objective (build) | Definition of done (ship line) |
 |---|---|---|
-| 1 | Read ACP spec + Stripe agentic docs; **design the event schema first**; scaffold public repo; architecture doc | Repo public, schema committed |
-| 2 | ACP merchant: checkout endpoints (test mode); catalog ingestion v1 — canonical Product schema + JSON-LD adapter + Shopify `products.json` adapter + `sources.yaml` declaring many independent stores | curl-able checkout; Scout shops a multi-merchant catalog ingested through one generic path |
-| 3 | Agent pipeline v1 (single agent → split into Scout/Analyst/Treasurer); thin end-to-end slice with plain event log | Agent completes a purchase, events streaming |
-| 4 | **Guardian**: seven controls + full audit record; package as standalone OSS module | Gateway blocks/allows/logs correctly |
-| 5 | Console mode: timeline, verdicts, audit export | Credible enterprise view, demoable |
+| 1 ✅ | Read ACP spec + Stripe agentic docs; **design the event schema first**; scaffold public repo; architecture doc | Repo public, schema committed |
+| 2 ✅ | ACP merchant: checkout endpoints (test mode); catalog ingestion v1 (ingestion superseded by W3b) | curl-able checkout; Scout shops a multi-merchant catalog |
+| 3 ✅ | Agent pipeline v1 (Scout/Analyst/Treasurer); thin end-to-end slice with plain event log | Agent completes a purchase, events streaming |
+| **3b** | **Live discovery:** Scout searches live sources; `Quote` passed by id; `human` and `sandbox` endings; stored catalogue deleted; audit-trail defects fixed | One brief ends in a real store's checkout link, another in a sandbox order, with no `products` table |
+| 4 | **Guardian**: live re-quote, seven controls, full audit record; package as standalone OSS module | Gateway blocks/allows/logs correctly, including a moved price |
+| 5 | **UI design pass first**, then Console mode: timeline, verdicts, audit export | Credible enterprise view, demoable; an agent can read the same run as JSON |
 | 6 | House mode v1: rooms, sprites, event-driven scene beats | Characters act out a real run |
 | 7 | Adversarial weekend + approval queue + virtual-card rail | The injection-blocked clip recorded |
-| 8 | Ship: hosted demo (rate-limited), README, docs, licence | Anyone can try it |
+| 8 | Ship: hosted demo (rate-limited), README, docs, licence; documented agent API | Anyone can try it |
 | 9 | **Distribution (non-negotiable):** AI Tinkerers London demo; teardown #1 "I implemented Stripe's ACP over eight weekends"; Show HN; LinkedIn | Published + presented |
 | 10 | ElevenLabs voice approval via Concierge (only if 1–9 shipped); teardown #2 "The agent trust layer: market map + what rails can't see" | Voice demo clip + thesis essay |
 
 **Cut-lines if behind schedule (in order):** voice (W10) → walking animations
 (house becomes animated rooms + event feed) → virtual-card rail → never the
 Guardian, never the console, never W9.
+
+## W3b in order
+
+1. **Prove the source.** Run one live Shopify Global Catalog search. Its docs
+   disagree on whether a bearer token is needed. If it can't be made to work,
+   stop and revisit the source choice before building anything on it.
+2. **Check the terms** on keeping quoted prices in the audit log (`design.md` §11).
+3. **Schema:** `Quote`, run `mode`, the new and changed events. Own commit.
+4. **Live Scout**, with limits on searches, pages and time.
+5. **Checkout from quotes:** the ACP merchant prices from a `quote_id`; add the
+   `human` ending.
+6. **Fix the defects** listed in `design.md` §12.
+7. **Delete** the `products` table, seed, `sources.yaml`, ingest CLI, Shopify
+   feed adapter and page cache. Last, so there is always a working pipeline.
+
+## Later: a standout UI for humans and agents
+
+Not needed yet. It starts with the design pass at W5, once the Guardian gives
+the interface something worth showing.
+
+- **Humans** watch the search happen live, compare quotes side by side, see why
+  one won, and approve or open checkout in one clear step.
+- **Agents** get the same runs, quotes, verdicts and approval status through a
+  documented JSON API. An MCP server is an option once the API settles.
+- Pages use semantic HTML, clear labels and full keyboard support, which serves
+  assistive technology and browsing agents alike.
+- **An agent must never be able to grant an approval meant for a human.**
+- House and Console stay as the two views of one stream. The API is that same
+  stream without pixels, not a third source of truth.

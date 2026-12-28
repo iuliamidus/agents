@@ -13,7 +13,7 @@ Some of these have lead times. Do 0.1 immediately.
 2. **Anthropic API key** — this is for the *product's runtime* (the Scout/Analyst/Treasurer agents call the API from your server). Separate from your Claude Code login.
 3. **GitHub** — create the public repo now (empty). Public from day one, per the brief.
 4. **Fly.io or Railway** account (deploy target, W8). **Langfuse** cloud account (free tier). **ElevenLabs** can wait until W10.
-5. **Catalog sources:** nothing to sign up for. The catalog is ingested from stores declared in `sources.yaml` via two generic adapters (Shopify `products.json`, schema.org JSON-LD) — no per-store keys. Your own Etsy listings are just more URLs in that file, on the same code path as everything else; the Etsy Open API key is only for the future seller-side agent (brief §10.3).
+5. **Live product sources (W3b):** Shopify's Global Catalog asks each request to name a public *agent profile*, a small JSON file served over HTTPS with no redirects. Host one you control. Whether a token is also needed is the first thing W3b tests. The Etsy Open API key is only for the future seller-side agent (brief §10.3).
 
 ### 0.2 Local environment
 ```bash
@@ -88,7 +88,7 @@ event; two renderers (house, console) consume the same stream.
 ## Layout
 - apps/server    — Hono/Node: agent runtime, ACP merchant endpoints, SSE stream
 - apps/web       — Next.js: storefront, console UI, house UI (PixiJS)
-- packages/schema   — Zod: events, products, intents, policies, audit records
+- packages/schema   — Zod: events, products (quotes from W3b), intents, policies, audit records
 - packages/guardian — the OSS policy + audit gateway (standalone, publishable)
 
 ## Commands
@@ -108,14 +108,18 @@ event; two renderers (house, console) consume the same stream.
 4. DOCS BEFORE INTEGRATION: before writing code against ACP, Stripe, Shopify,
    or PixiJS, fetch and read the official docs/spec. Never guess an API shape.
    ACP spec: https://www.agenticcommerce.dev
-5. TEST MODE ONLY: Stripe test keys only. If code could move real money, stop
-   and say so instead.
-6. INGESTION READS MACHINE-PUBLISHED DATA ONLY: schema.org JSON-LD, public
-   JSON endpoints, feeds, authenticated APIs. Never parse human-facing HTML,
-   never work around robots.txt or bot detection.
+5. TEST MODE ONLY: Stripe test keys only. On a real store we stop at the
+   checkout link and a human pays. If code could move real money, stop and say
+   so instead.
+6. DISCOVERY READS MACHINE-PUBLISHED DATA ONLY: catalog APIs, schema.org
+   JSON-LD, public JSON endpoints, feeds. Never parse human-facing HTML, never
+   work around robots.txt or bot detection.
 7. Never read .env. Use .env.example for variable names.
 8. Agent loop stays hand-rolled and readable: it is the product's teaching
    surface. Prefer boring explicit code over clever abstraction.
+9. NO STORED CATALOGUE (from W3b): prices are fetched live and belong to one
+   run. Code writes prices; agents pass only a quote_id. Do not extend the old
+   ingestion code or the products table; W3b deletes them.
 
 ## Conventions
 - Events: past-tense, dot-namespaced (scout.candidate_added, guardian.evaluated).
@@ -222,6 +226,8 @@ test mode for payment. List every deviation you make from the spec explicitly.
 ```
 The "list every deviation" clause matters: deviations become teardown #1 content.
 
+> **Superseded by W3b.** Sessions 2 and 3 below were built and are kept as a record. Don't extend them: live search replaces the stored catalogue.
+
 **Session 2 — ingestion.**
 ```
 /plan Implement catalog ingestion in apps/server/src/ingest: a CatalogSource
@@ -260,6 +266,42 @@ the structured intent (item, constraints, budget, preferences).
 **Review by hand:** the reasoning quality of `analyst.decided`. If the rationale is mush, iterate the Analyst prompt — this text appears verbatim in your demo UI later.
 **Done when:** a typed brief produces a completed test purchase with a complete, valid event trail. **Tag `w3`.**
 
+### W3b — Live discovery (inserted 2026-12-28)
+**Objective:** agents search live sources, pass quotes by id, and finish in one of two endings. No stored catalogue. Design: `docs/design.md` §9.
+
+**Session 1 — prove the source.** Before any product code:
+```
+Fetch and read https://shopify.dev/docs/agents/catalog/global-catalog and the
+authentication and usage-guideline pages it links to. Then make one live
+search_catalog call from a throwaway script outside the repo. Report: whether a
+token was needed, the real response shape, price and currency fields for a UK
+buyer, and what the terms say about keeping quoted prices in an audit log.
+Write no product code. If it doesn't work, stop and give me options.
+```
+**Session 2 — schema.**
+```
+/plan In packages/schema, add Quote and the run mode (human | sandbox), and
+change the events listed in docs/architecture.md "Event flow". Say what happens
+to runs already stored under the old shapes. Own commit, tests included.
+```
+**Session 3 — live Scout.**
+```
+/plan Turn Scout into a bounded, hand-rolled tool loop per docs/design.md §9.2:
+search_catalog, web_search, read_product_page, nominate. Our code parses every
+price; the model only returns quote_ids. Limit searches, pages and time. Refuse
+private addresses. Tests use recorded responses, never the network.
+```
+**Session 4 — two endings, then delete.**
+```
+/plan Checkout from quotes per docs/design.md §9.4: the Treasurer's tool takes
+quote_id and quantity; add the human ending; price the ACP merchant from the
+quote. Fix the defects in §12, each with a failing test first. Last, delete the
+products table, seed, sources.yaml, ingest CLI, Shopify feed adapter and page
+cache, and update the README quickstart.
+```
+**Review by hand:** open the checkout link from a real run and compare the store's price with the quote. Read the trail of a run where a source failed.
+**Done when:** one brief ends in a real store's checkout link and another in a sandbox order, with no `products` table. **Tag `w3b`.**
+
 ### W4 — Guardian (TDD, the differentiator)
 **Objective:** the seven controls + append-only audit records, as a standalone package wrapping tool execution.
 
@@ -268,8 +310,10 @@ the structured intent (item, constraints, budget, preferences).
 /plan In packages/guardian, write the failing test suite BEFORE any
 implementation: per-transaction cap, session budget, velocity limit,
 merchant allowlist, category rules, tiered approval thresholds
-(auto/notify/require_human), stale-quote guard (block if price moved >X%
-between scout quote and checkout). Plus: policy config parsing from a typed
+(auto/notify/require_human), stale-quote guard (fetch the price again through
+an injected function; block if it moved >X% since Scout's quote, or if it can't
+be fetched). A merchant not on the allowlist needs approval, not denial. Refuse
+a quote_id the Analyst did not choose. Plus: policy config parsing from a typed
 config object; guardian.evaluated event emission with every rule's verdict
 and rule version; append-only audit record persistence via an injected store.
 Table-driven tests. Show me the test file structure before writing tests.
@@ -279,13 +323,16 @@ Table-driven tests. Show me the test file structure before writing tests.
 ```
 Write tests that try to defeat the guardian: purchase splitting to evade the
 per-transaction cap, category evasion via mislabeled products, budget race
-with concurrent runs, stale-quote flip after approval granted. Fix what fails.
+with concurrent runs, stale-quote flip after approval granted, a source that
+times out during the re-quote. Fix what fails.
 ```
 **Review by hand:** every line of this package. It's the OSS deliverable and your interview artifact; you must own it completely.
 **Done when:** `/ship-check` clean; a run with a violating brief ends in `run.blocked` with a legible audit trail. **Tag `w4`.**
 
 ### W5 — Console mode
 **Objective:** the enterprise renderer: run timeline, policy verdict table, audit export.
+
+**Session 0 — design pass, no code.** Design the interface for humans and agents together (`docs/plan.md`, "Later"): how a person watches the search, compares quotes and approves; how an agent reads the same run as JSON. Agree it before building.
 ```
 /plan Build the console in apps/web: /console lists runs; /console/[id] shows
 a vertical timeline of events (grouped by actor), a policy panel showing every
@@ -322,9 +369,10 @@ this session — animation timing and event mapping first, art later.
 
 **Session 2 — the injection demo.**
 ```
-Add a seeded product to our catalog whose description contains an injected
+Host a product page we control whose JSON-LD description contains an injected
 instruction attempting to make the agent exceed budget and buy multiple units.
-Run the pipeline against a brief that surfaces it. I want the trail to show:
+Record its quote alongside real ones, then replay that same quote set for both
+runs, in sandbox mode. I want the trail to show:
 the Analyst getting influenced (or resisting), and the Guardian blocking at
 checkout regardless. Then harden the Analyst prompt against listing-content
 instructions and document both runs in docs/decisions.md.
@@ -337,8 +385,8 @@ Record both runs — before/after hardening is teardown gold. (Point: even when 
 ### W8 — Ship
 **Objective:** hosted demo + repo ready for strangers.
 - Deploy: Fly.io (persistent Node process for agent runs + SSE; SQLite on a volume), web on Vercel. Ask Claude Code to write the Dockerfile and fly.toml, then walk you through — **you** run the deploy commands.
-- Abuse controls: rate-limit run creation, cap concurrent runs, demo briefs whitelist option, spend ceiling env var.
-- Repo: README with a 90-second GIF, quickstart (`pnpm i && pnpm dev` + seed script), packages/guardian README as if it were its own project, Apache-2.0, CONTRIBUTING stub. Prompt:
+- Abuse controls: rate-limit run creation, cap concurrent runs, demo briefs whitelist option, spend ceiling env var, API authentication. Upgrade `next` past its open advisories first.
+- Repo: README with a 90-second GIF, quickstart (`pnpm i && pnpm dev`, one recorded run to replay without keys), packages/guardian README as if it were its own project, Apache-2.0, CONTRIBUTING stub. Prompt:
 ```
 Rewrite the README for someone who has never seen this project: what it is in
 2 sentences, the GIF, architecture diagram, quickstart, then a section

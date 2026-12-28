@@ -10,8 +10,9 @@ Status: end of **W3** (event schema, product model, ACP merchant endpoints
 with live Stripe SPT payment, multi-source catalog ingestion with opt-in
 open-web discovery, hand-rolled Intent → Scout → Analyst → Treasurer agent
 pipeline with Analyst-decline path, Langfuse tracing with prompt management,
-live SSE event log in the web app). Guardian and the two renderers remain
-planned.
+live SSE event log in the web app). **Next is W3b**, which replaces the stored
+catalogue with live search: §9 is its design. Sections 2–8 describe the code as
+it is today, and say where W3b changes them.
 
 ---
 
@@ -90,7 +91,7 @@ Every event shares one **envelope** and is discriminated by `type`:
 - `actor` is pinned per event type with `z.literal` (e.g. `guardian.evaluated`
   must have `actor: "guardian"`), so a mislabeled event fails validation.
 
-The 14 lifecycle events are defined once and exposed **two ways**:
+The 15 lifecycle events are defined once and exposed **two ways**:
 
 - `eventSchemas` — a `Record<type, ZodSchema>` registry. `validateEvent(input)`
   dispatches on `input.type` through this map. Used at every app edge (agent
@@ -115,7 +116,8 @@ Shared value objects live in `primitives.ts` so a field has one definition:
 - `Provenance = { source_id, url, fetched_at }` — required on every product, so
   nothing enters the pipeline without a traceable origin.
 - `Product` (in `products.ts`) is the canonical catalog item every ingestion
-  source normalizes into and every checkout line item is built from.
+  source normalizes into and every checkout line item is built from. W3b
+  replaces it with `Quote` (§9.1).
 
 ---
 
@@ -231,6 +233,9 @@ erDiagram
     products ||..o{ checkout_sessions : "referenced by id in session_json"
 ```
 
+**W3b removes `products`.** What stays is `runs`, `events` (not drawn above) and
+`checkout_sessions`, which then serves sandbox runs only.
+
 **Persistence strategy.** `products` is flattened into columns (nested `Money`
 and `Provenance` become scalar columns; `tags` is a JSON string) so Scout can
 filter by merchant/category/price directly later. `checkout_sessions` stores the
@@ -300,7 +305,9 @@ brief → intent (Opus) → scout (deterministic) → analyst (Opus) → treasur
   budget, preferences). Model: Opus. Output re-validated against a Zod schema
   before anything else runs.
 - **Scout** is lookup: by the time it runs the brief is structured, so retrieval
-  over a known catalogue is deterministic. No model, no variance, free.
+  over a known catalogue is deterministic. No model, no variance, free. W3b
+  makes Scout a model-driven search agent (§9.2), because searching the open
+  web is judgment: which queries, which results, when to stop.
 - **Analyst** is the whole point: scored candidates, a decision carrying every
   rejected alternative with its reason. Model: Opus. Its `rationale` is a
   product surface and part of the audit record.
@@ -334,7 +341,8 @@ exact amount the Analyst decided on (`agents/tokens.ts`, intentionally separate
 from `payments/` which is the merchant half). Stripe enforces `max_amount` on
 the SPT itself, so a Treasurer that inflates the quantity is refused by the
 rail using a ceiling the merchant cannot raise and the agent never sees. This
-is the defence-in-depth claim demonstrated *before* the Guardian exists.
+is the defence-in-depth claim demonstrated *before* the Guardian exists. It
+holds on Stripe only: the fake handler used without a key enforces no ceiling.
 
 ### 8.5 Observability
 
@@ -361,52 +369,98 @@ reasoned rejections → checkout → a real Stripe test-mode SPT and PaymentInte
 
 ---
 
-## 9. Catalog ingestion (as built, W2 s2 + W3 add-on)
+## 9. Live discovery (planned, W3b)
 
-`CatalogSource` interface: `discover() → AsyncIterable<RawProduct>` +
-`normalize() → Product`, declared in a typed `sources.yaml`, respecting
-robots.txt and machine-published data only (rule 6). Four adapter types:
+Replaces catalogue ingestion. Nothing in this section is built yet. Today
+`ingest/` fills a `products` table from `sources.yaml` through JSON-LD and
+Shopify `products.json` adapters, and an opt-in `discover` step adds web finds.
 
-- **`jsonld`** — fetches a page URL, parses `script[type="application/ld+json"]`,
-  handles `@graph` and nested `Offer`. Fixture-tested.
-- **`shopify`** — paginated public `/products.json` endpoint. Recorded-JSON tested.
-- **`static-file`** — generated JSON export, for stores whose robots.txt blocks us.
-- **`websearch`** — populated at run time by the discovery adapter (§9.1).
+### 9.1 `Quote`
 
-### 9.1 Open-web discovery (opt-in per run)
+One live price, seen once, by one run:
 
-A `discover: true` flag on `POST /runs` (CLI: `--discover`) runs *before* Scout
-and writes discovered products into the catalogue; Scout then searches the
-catalogue as it always did. Two-step, with a deliberate split: Claude's
-server-side `web_search` tool returns candidate product URLs, then every page
-is fetched through our own `Fetcher` and parsed with the same JSON-LD
-extractor the declared sources use. The model is never asked for a price —
-a model that invents "£42.99" is indistinguishable from one that read it, right
-up until checkout disagrees, and this system spends money. Only
-`application/ld+json` is ever read, never rendered HTML, and robots.txt is
-still enforced. A product whose JSON-LD states no currency, or a different
-currency, is dropped; its "merchant" is the page's host, not a guess at the
-trading name. Discovery failing is a degraded run, not a failed one — the
-declared catalogue is still there.
+| Field | Notes |
+|---|---|
+| `quote_id` | minted by our code; the only thing agents pass on |
+| `source` | `shopify_catalog` or `web` |
+| `product_ref`, `variant_ref` | the source's own ids, needed to re-quote the same item |
+| `title`, `merchant`, `merchant_domain`, `category` | the domain, not a guessed trading name, for web finds |
+| `description` | an excerpt; third-party text, always treated as untrusted |
+| `price`, `availability` | parsed by code from the source's structured data |
+| `product_url`, `checkout_url` | exactly as returned; `checkout_url` is null for web finds |
+| `fetched_at` | when the network call returned, never when we stored it |
+
+A quote in a currency other than the run's is dropped, as today. Nothing converts.
+
+### 9.2 Scout as a search agent
+
+A bounded, hand-rolled tool loop, the same shape as the Treasurer's:
+
+- **`search_catalog`** — our code calls the
+  [Shopify Global Catalog](https://shopify.dev/docs/agents/catalog/global-catalog)
+  (`https://catalog.shopify.com/api/ucp/mcp`, JSON-RPC) with the query, price
+  ceiling, currency and ships-to country. Each request names a public agent
+  profile URL.
+- **`web_search`** — Claude's server-side search, for finding pages.
+- **`read_product_page`** — our fetcher, then the existing JSON-LD reader. Never
+  rendered HTML, robots.txt enforced, no cache.
+- **`nominate`** — ends the search with a list of `quote_id`s and is the only
+  way a candidate reaches the Analyst.
+
+Limits, all enforced in code: searches, pages, nominated candidates and total
+time per run. Page reads need a timeout, a size limit, and a refusal to fetch
+private or local addresses, since a model is choosing the URLs.
+
+One source failing is a degraded run, not a failed one. Expect the web to be
+thin: in our October test all four large UK retailers answered 403, and we do
+not work around that.
+
+### 9.3 Passing quotes
+
+Search results return to Scout as tool results. Only nominated quotes are
+written to the log, as `scout.candidate_added`; other results are counted in
+`scout.source_queried` and dropped with the run. From there every tool and model output
+refers to a `quote_id`, and code resolves it against this run's events. An id
+this run never recorded is an error, the rule the Analyst already follows for
+invented product ids.
+
+### 9.4 Checkout from a quote
+
+- **Treasurer's tool** takes `quote_id` and `quantity`, nothing else. The
+  quantity ceiling stays above 1 on purpose: W7 needs an attempt to refuse.
+- **`human`:** returns the quote's `checkout_url`, or `product_url` for a web
+  find. We never submit a payment to a real store.
+- **`sandbox`:** creates an ACP session whose item id is the `quote_id`, priced
+  from the approved re-quote. The Stripe token is scoped to the amount the
+  Guardian approved, rather than the Analyst's figure as today.
+- **Until W4** the endings run without a Guardian. That is acceptable because
+  neither can move real money.
+
+### 9.5 Testing and demos
+
+Sources sit behind an interface like the existing `Fetcher`, so tests use
+recorded responses and never touch the network. Live runs don't repeat, so
+demos replay a recorded run from its events, and the W7 before/after comparison
+feeds the Analyst the same recorded quotes twice.
 
 ---
 
-## 10. Planned (not yet built)
+## 10. Planned after W3b
 
 - **Guardian (`packages/guardian`, W4).** A standalone, TDD-first package
-  wrapping payment-touching tool calls as middleware: `guardian.evaluate(action)`
-  runs the seven checks in order (see `architecture.md` §Guardian sequence),
-  folds them into one decision, persists an append-only audit record via an
-  injected store, and emits `guardian.evaluated`. Policy is a typed config
-  object; each rule carries a version.
-- **Renderers (`apps/web`, W5–W6).** Console (timeline, verdict table, audit
-  export) and House (PixiJS scene director) both subscribe to the same SSE
-  stream — the two-renderer rule. Today the web app has a plain live event log;
-  the console and house renderers replace it with richer views over the
-  identical stream.
+  wrapping checkout tool calls as middleware. `guardian.evaluate(action)`
+  fetches a fresh quote through an injected function, runs the seven checks
+  (see `architecture.md` §Guardian evaluation sequence), folds them into one
+  decision, persists an append-only audit record via an injected store, and
+  emits `guardian.requoted` and `guardian.evaluated`. Policy is a typed config
+  object; each rule carries a version. An approval covers one `quote_id`,
+  quantity and maximum amount, and the price is checked again after it.
+- **Renderers (`apps/web`, W5–W6).** Console and House both subscribe to the
+  same SSE stream. A design pass comes first: the interface should serve humans
+  and agents equally well (`plan.md`, "Later").
 - **Concierge approvals + card rail (W7).** `approval.requested` pauses the run
-  for human approve/deny; Stripe Issuing single-use virtual card as the
-  alternative rail. Same Guardian path.
+  for a human; Stripe Issuing single-use virtual card as the alternative
+  sandbox rail. Same Guardian path.
 
 ---
 
@@ -416,6 +470,51 @@ declared catalogue is still there.
   before any real-money mode; accepted-not-enforced in test mode today).
 - **Audit store shape** — the append-only audit record table (W4) and whether
   the event log and audit records share a table or are separate.
-- **Intent reproducibility** — the same brief produces different search terms
-  across intent-parse runs; W7's before/after injection clip will need the
-  intent pinned and replayed rather than re-parsed.
+- **Shopify access** — its catalogue page says an agent profile is enough; its
+  authentication guide describes a bearer token. One live call settles it.
+- **Keeping quoted prices** — Shopify's usage guidelines cap price caching at 10
+  minutes and forbid building a standing product database. An audit record is
+  neither in spirit, but the terms need reading before we rely on that. If it
+  isn't allowed, the log keeps the decision and a reference, not the price.
+- **Old runs** — `loadEvents` silently skips stored events that no longer match
+  the schema, so changing event shapes would quietly empty past runs. Decide
+  between versioning events and resetting local data, and make a skipped event
+  visible either way.
+- **Who counts as human** — approvals need a credential agents never hold, yet
+  the project has no user accounts by design.
+- **Final total** — in `human` mode shipping and tax are set at the store, after
+  the Guardian has ruled on the item price. Decide whether an unknown shipping
+  cost should itself require approval.
+
+Settled by W3b: *intent reproducibility*. Comparisons replay recorded quotes
+(§9.5), so the parser no longer has to produce identical terms twice.
+
+---
+
+## 12. Known defects (audit of 2026-12-28)
+
+To fix in W3b, unless noted. Each should get a test first.
+
+1. **The trail can record the wrong purchase.** The Treasurer's tool accepts any
+   product and quantity, and `run.completed` reports the Analyst's choice and
+   price rather than what was charged. Reproduced with the fake handler: ten of
+   a different item for £400 against a £50 decision.
+2. **`payment_id` holds our order id.** The processor's id is discarded in
+   `acp/service.ts`, so a run can't be reconciled with Stripe.
+3. **Scout reports every source as `shopify`** (`agents/roles.ts`).
+4. **Checkout accepts bad sessions:** an expired session can still be paid, and
+   the caller's `currency` overrides the item's own.
+5. **robots.txt rules are missed** when user agents are grouped, when a rule
+   uses `*`, or when it names our bot.
+6. **The run stream has gaps:** events emitted during replay can be missed, and
+   an unknown run id streams forever.
+7. **Rejections aren't checked for completeness**, so a candidate can go
+   unexplained.
+8. **Runs left `running`** after a crash are never closed.
+
+Removed along with the catalogue: page caching that never expires while stamping
+a fresh `fetched_at`, Finisterre prices stored in the wrong currency, and web
+finds from two shops overwriting each other when they share a SKU.
+
+Before deploying (W8): no authentication or rate limit on the API, and
+dependency advisories, chiefly in `next`.

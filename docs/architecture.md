@@ -6,6 +6,11 @@ identical stream. This document is the map; `docs/brief.md` is the rationale,
 `docs/plan.md` is the schedule, `docs/design.md` is the detailed technical
 design, and `docs/decisions.md` is the running decision log.
 
+> **Target vs. today.** The diagram and data flow below describe the target:
+> agents that search live, with no stored product catalogue. That is W3b and is
+> not built yet. The code today still shops an ingested SQLite catalogue. The
+> [implementation status](#implementation-status) table says which is which.
+
 ## Technology stack
 
 | Concern | Choice | Notes |
@@ -15,8 +20,9 @@ design, and `docs/decisions.md` is the running decision log.
 | Server | Hono on `@hono/node-server` | ACP endpoints + SSE `/events` stream |
 | Web | Next.js (App Router) + Tailwind + shadcn/ui | plain live event log today; console + house renderers planned |
 | Validation | Zod | one schema layer; source of runtime + static types |
-| Database | SQLite via better-sqlite3 + Drizzle ORM | catalog + sessions + persisted events; append-only audit log in W4 |
-| Payments | Stripe test mode | SPT → PaymentIntent handler verified live; fake handler kept for tests |
+| Database | SQLite via better-sqlite3 + Drizzle ORM | runs, events and sandbox checkout sessions; audit records in W4. The `products` table is removed in W3b |
+| Live product data | Shopify Global Catalog (UCP over MCP); Claude `web_search` + JSON-LD | planned, W3b. Called per run, never stored as a catalogue |
+| Payments | Stripe test mode, sandbox runs only | SPT → PaymentIntent handler verified live; fake handler kept for tests |
 | Agents | Anthropic TypeScript SDK (Opus for Intent/Analyst, Haiku for Treasurer tool use) | hand-rolled sequential loop, no agent framework |
 | Tracing | Langfuse (dev-side) + prompt management with repo-committed fallbacks | per-agent-step traces live |
 | Lint/format | Biome | `pnpm lint`, `pnpm format` |
@@ -32,9 +38,10 @@ apps/
       acp/           checkout endpoints: types (wire), service (logic), routes (HTTP)
       agents/        hand-rolled Intent → Scout → Analyst → Treasurer pipeline
                      roles, outputs (model-facing Zod), tokens (SPT minting), run orchestrator
-      ingest/        CatalogSource adapters: json-ld, shopify, websearch, static-file
-      ingest/discover.ts   open-web product discovery via Claude web_search + JSON-LD
-      db/            Drizzle schema, seed data, seed CLI
+      agents/discover.ts   opt-in web discovery (folded into Scout in W3b)
+      ingest/        jsonld, shopify and websearch adapters, fetcher, robots gate
+                     (W3b keeps the JSON-LD reader, fetcher and robots gate; the rest goes)
+      db/            Drizzle schema, seed data, seed CLI (seed goes in W3b)
       payments/      PaymentHandler seam (FakePaymentHandler + StripePaymentHandler)
       prompts/       Langfuse prompt management with committed fallbacks
       observability/ Langfuse tracing, credential masking
@@ -42,7 +49,7 @@ apps/
       db.ts          db connection, migrations, in-memory test db
   web/               Next.js: /runs list, /runs/[id] live event log (console + house planned)
 packages/
-  schema/            Zod: event model (14 types), product model, shared value objects
+  schema/            Zod: event model (15 types), product model, shared value objects
   guardian/          the OSS policy + audit gateway (planned W4, TDD)
 docs/                brief, playbook, plan, architecture, design, decisions
 ```
@@ -51,93 +58,133 @@ docs/                brief, playbook, plan, architecture, design, decisions
 
 ```mermaid
 flowchart TB
-    human["Human<br/>(types a brief, approves/denies)"]
+    human["Human<br/>types a brief, approves or denies,<br/>pays at the store"]
 
-    subgraph web["apps/web — Next.js"]
-        house["House mode<br/>(PixiJS scene director)"]
-        console["Console mode<br/>(timeline, verdicts, audit export)"]
+    subgraph web["apps/web (Next.js)"]
+        house["House mode"]
+        console["Console mode"]
     end
 
-    subgraph server["apps/server — Hono / Node 22"]
-        subgraph pipeline["Agent pipeline (hand-rolled sequential, shared state)"]
-            scout["Scout<br/>discovery agent"]
-            analyst["Analyst<br/>comparison / decision agent"]
-            treasurer["Treasurer<br/>checkout executor"]
-            concierge["Concierge<br/>human-in-the-loop"]
+    subgraph server["apps/server (Hono, Node 22)"]
+        subgraph pipeline["Agent pipeline: sequential, hand-rolled"]
+            intent["Intent<br/>brief to structured request"]
+            scout["Scout<br/>live search agent"]
+            analyst["Analyst<br/>choose or decline"]
+            treasurer["Treasurer<br/>requests checkout"]
         end
-        guardian["Guardian gateway<br/>7 checks + audit record<br/>(6 standard + stale-quote guard)<br/>(packages/guardian)"]
-        merchant["ACP merchant endpoints<br/>checkout create / retrieve / complete / cancel"]
-        ingest["Catalog ingestion<br/>CatalogSource adapters → Product<br/>(json-ld · shopify · static-file · websearch)"]
-        discover["Open-web discovery<br/>web_search → JSON-LD<br/>(opt-in per run)"]
-        emitter["Event emitter<br/>→ SSE /events stream"]
+        guardian["Guardian<br/>re-fetches the price, runs 7 checks<br/>(packages/guardian)"]
+        concierge["Concierge<br/>human approval"]
+        handoff["Human ending<br/>store checkout link"]
+        merchant["Sandbox ending<br/>our ACP merchant"]
+        emitter["Event emitter<br/>validate, persist, stream"]
     end
 
-    subgraph packages["Shared packages"]
-        schema["packages/schema<br/>Zod: events, products, intents,<br/>policies, audit records"]
-    end
-
-    db[("SQLite + Drizzle<br/>catalog + append-only audit log")]
+    db[("SQLite<br/>runs, events, audit records,<br/>sandbox sessions<br/>no product catalogue")]
 
     subgraph external["External surfaces"]
-        anthropic["Anthropic API<br/>(agent reasoning / tool use)"]
-        stripe["Stripe test mode<br/>(ACP payment + Issuing card rail)"]
-        sources["Catalog sources<br/>JSON-LD pages · Shopify products.json<br/>(many independent stores, declared in sources.yaml)"]
-        langfuse["Langfuse<br/>(dev-side tracing)"]
+        shopify["Shopify Global Catalog<br/>live search across stores"]
+        webpages["Open web<br/>web_search, then the page's JSON-LD"]
+        stores["The store's own checkout"]
+        stripe["Stripe test mode"]
+        anthropic["Anthropic API"]
+        langfuse["Langfuse<br/>dev-side tracing"]
     end
 
-    human -->|brief| scout
-    scout --> analyst --> treasurer
-    concierge -.->|approval request| human
-    human -.->|approve / deny| concierge
-
-    scout --> ingest
-    discover --> ingest
-    discover -->|Claude web_search| anthropic
-    ingest --> sources
-    ingest --> db
-    treasurer --> merchant
+    human -->|"brief + mode"| intent
+    intent -->|"Intent"| scout
+    scout <-->|"live search"| shopify
+    scout <-->|"live search"| webpages
+    scout -->|"quotes"| analyst
+    analyst -->|"quote_id"| treasurer
+    treasurer -->|"quote_id + quantity"| guardian
+    guardian <-->|"re-quote"| shopify
+    guardian <-->|"re-quote"| webpages
+    guardian -->|"needs approval"| concierge
+    concierge <-->|"approve or deny"| human
+    concierge -->|"approved: check again"| guardian
+    guardian -->|"allow, human run"| handoff
+    guardian -->|"allow, sandbox run"| merchant
+    handoff -->|"link"| human
+    human -->|"reviews and pays"| stores
     merchant --> stripe
 
-    treasurer -->|payment-touching tool calls| guardian
-    analyst -.-> guardian
-    guardian --> db
-
     pipeline --> anthropic
+    pipeline -.-> langfuse
     pipeline --> emitter
     guardian --> emitter
+    concierge --> emitter
+    handoff --> emitter
+    merchant --> emitter
     emitter --> db
-    emitter -->|SSE| house
-    emitter -->|SSE| console
-    console -->|export| human
-
-    pipeline -.-> langfuse
-
-    schema -.->|validates| pipeline
-    schema -.->|validates| guardian
-    schema -.->|validates| emitter
-    schema -.->|validates| ingest
+    emitter -->|"SSE"| house
+    emitter -->|"SSE"| console
 ```
+
+`packages/schema` is left out to keep the picture readable: it defines every
+type that crosses an arrow inside the server, and every event on the stream.
+
+## How data moves between agents
+
+Agents never message each other. The orchestrator (`agents/run.ts`) calls them
+in order, and each reads what the previous one left behind.
+
+**Today.** `RunState`, a plain object in server memory, carries whole products
+with their prices from Scout to the Analyst. The Analyst returns a product id
+and our code looks the price up. The Treasurer is shown the price, but checkout
+reads it again from the `products` table. Events are written alongside.
+
+**Target (W3b).** Three rules:
+
+1. **Our code writes prices; models only refer to them.** A source response is
+   parsed by code into a `Quote` with a `quote_id`. The Analyst and Treasurer
+   read quotes but hand back only the `quote_id`, so no model can invent or
+   alter a price.
+2. **The event log comes first.** Scout's nominated quotes are persisted as
+   events before the Analyst runs. `RunState` is a view rebuilt from the log, so
+   a restart or a long approval wait loses nothing after that point. A run
+   interrupted while Scout is still searching is marked failed.
+3. **A quote belongs to one run.** It is evidence of what that run saw. It is
+   never searched, refreshed, or reused by another run.
+
+| Step | Reads | Hands on |
+|---|---|---|
+| Intent | the brief | item, constraints, preferences, budget |
+| Scout | the intent; live sources | nominated quotes |
+| Analyst | the intent; the quotes | one `quote_id`, or a decline |
+| Treasurer | the chosen quote | a checkout request: `quote_id` + quantity |
+| Guardian | the request; the original quote; **a fresh quote** | allow, deny, or needs approval |
+| Ending | the approved request | a checkout link, or a sandbox order |
+
+## Two endings, chosen when the run starts
+
+| Mode | What happens after `allow` | How the run ends |
+|---|---|---|
+| `human` | We return the store's own checkout link (or product page, for a web find). The human reviews and pays there | `handed_off`. We never claim it was paid |
+| `sandbox` | The approved quote goes through our ACP merchant and Stripe test mode. No real order exists | `purchased`, marked as sandbox |
+
+Both pass through the same Guardian. The amount it checks is the item price;
+in `human` mode the store sets shipping, tax and the final total at its own
+checkout, and the UI must say so.
 
 ## Implementation status
 
-The diagram shows the whole system; this table is what actually exists today
-(end of W3). See `docs/plan.md` for the weekend schedule.
+What exists today (end of W3). See `docs/plan.md` for the schedule.
 
 | Component | Status | Where |
 |---|---|---|
-| Event schema (14 lifecycle events) | ✅ built | `packages/schema` |
-| Product / catalog model | ✅ built | `packages/schema`, `apps/server/src/db` |
-| ACP merchant endpoints (create/get/complete/cancel) | ✅ built (documented subset, test mode) | `apps/server/src/acp` |
-| Payment seam (`PaymentHandler` + fake + Stripe) | ✅ built, Stripe verified live | `apps/server/src/payments` |
-| SSE `/events` stream | ✅ built (persisted + live replay) | `apps/server/src/app.ts` |
-| Catalog ingestion (JSON-LD + Shopify + static-file) | ✅ built (multi-store, `sources.yaml`) | `apps/server/src/ingest` |
-| Open-web discovery (`web_search` + JSON-LD) | ✅ built, opt-in per run | `apps/server/src/ingest/discover.ts` |
-| Agent pipeline (Intent → Scout → Analyst → Treasurer) | ✅ built, live end-to-end | `apps/server/src/agents` |
-| Analyst decline path (`analyst.declined`, `no_suitable_candidate`) | ✅ built, verified live | `packages/schema`, `apps/server/src/agents` |
+| Event schema (15 lifecycle events) | ✅ built; quotes and endings added in W3b | `packages/schema` |
+| Agent pipeline (Intent → Scout → Analyst → Treasurer) | ✅ built, live end to end; Scout searches the local catalogue | `apps/server/src/agents` |
+| Analyst decline path | ✅ built, verified live | `apps/server/src/agents` |
+| ACP merchant endpoints (create/get/complete/cancel) | ✅ built (documented subset); priced from the catalogue until W3b | `apps/server/src/acp` |
+| Payment seam (fake + Stripe test mode) | ✅ built, Stripe verified live | `apps/server/src/payments` |
+| Run event stream (persisted + replay) | ✅ built | `apps/server/src/agents/routes.ts` |
 | Langfuse tracing + prompt management | ✅ built (committed fallbacks) | `apps/server/src/observability`, `src/prompts` |
 | Plain live event log (web) | ✅ built | `apps/web/app/runs` |
-| Guardian gateway (7 checks + audit) | ⬜ W4 (next) | `packages/guardian` |
-| Console renderer (verdicts, export) | ⬜ W5 | `apps/web` |
+| Stored catalogue + ingestion (JSON-LD, Shopify `products.json`) | ♻️ built; removed in W3b | `apps/server/src/ingest`, `src/db` |
+| Opt-in web discovery (`web_search` + JSON-LD) | ♻️ built; becomes a Scout tool in W3b | `apps/server/src/agents/discover.ts` |
+| Live Scout, `Quote`, two endings | ⬜ W3b (next) | `packages/schema`, `apps/server/src/agents` |
+| Guardian gateway (7 checks + audit) | ⬜ W4 | `packages/guardian` |
+| Console renderer | ⬜ W5 | `apps/web` |
 | House renderer (PixiJS) | ⬜ W6 | `apps/web` |
 | Concierge approvals + Issuing card rail | ⬜ W7 | — |
 
@@ -156,42 +203,45 @@ build stops until the data moves into the shared schema. This keeps the charming
 demo and the enterprise artifact provably in sync — they are two views of one
 source of truth, never two implementations that can diverge.
 
-## Happy-path event flow (one purchase)
+## Event flow (one run, target)
 
-The canonical event lifecycle for a brief that completes without escalation.
 Every event shares the envelope `{ run_id, seq, ts, actor, type, payload }` and
 is validated against `packages/schema` before it reaches the stream, the DB, or
-either renderer.
+either renderer. Items marked **new** or **changed** arrive in W3b or W4.
 
-1. `run.created` (system) — the brief text enters the system.
-2. `brief.parsed` (system) — free text → structured `Intent` (item, constraints, budget, preferences).
-3. `scout.source_queried` (scout) — one per catalog source consulted.
-4. `scout.candidate_added` (scout) — one per discovered `ProductRef`, each carrying provenance.
+1. `run.created` (system) — the brief, region and currency. **Changed:** plus `mode` (`human` or `sandbox`).
+2. `brief.parsed` (system) — free text → structured `Intent`.
+3. `scout.source_queried` (scout) — one per live search or page read, with the real source type and result count.
+4. `scout.candidate_added` (scout) — one per nominated candidate. **Changed:** carries the full `Quote`.
 5. `analyst.shortlisted` (analyst) — scored candidates against weighted criteria.
-6. `analyst.decided` (analyst) — the choice, its rationale, and every `alternatives_rejected` with a reason.
+6. `analyst.decided` (analyst) — the chosen `quote_id`, the rationale, and every rejected alternative with a reason.
+7. `guardian.requoted` (guardian) — **new:** the price and availability fetched again, next to the original.
+8. `guardian.evaluated` (guardian) — all seven verdicts and the combined decision.
+9. The ending:
+   - `human`: `treasurer.checkout_handed_off` (treasurer) — **new:** the store link and the approved item amount.
+   - `sandbox`: `treasurer.checkout_created`, then `treasurer.payment_authorized`. **Changed:** carries both the order id and the processor's payment id.
+10. `run.completed` (system) — **changed:** outcome `handed_off` or `purchased`, with the product and amount from step 9, not from the Analyst's choice.
 
-Decline branch: when no candidate is worth buying, step 6 is `analyst.declined`
-(analyst) instead — the reason, and every candidate in `candidates_rejected` —
-followed by `run.blocked` (system) with `blocked_by: "no_suitable_candidate"`.
-The Treasurer never runs and no checkout session is opened. Scout finding no
-candidates at all ends the same way, straight after step 4.
-7. `guardian.evaluated` (guardian) — the gateway verdict; see the sequence below.
-8. `treasurer.checkout_created` (treasurer) — ACP checkout session opened for the approved action.
-9. `treasurer.payment_authorized` (treasurer) — payment authorized on the chosen rail (`acp` or `card`).
-10. `run.completed` (system) — terminal success.
+**Decline.** When nothing is worth buying, step 6 is `analyst.declined` with a
+reason for every candidate, then `run.blocked` with
+`blocked_by: "no_suitable_candidate"`. The Treasurer never runs. Scout finding
+nothing ends the same way, straight after step 3.
 
-Escalation branch: when the Guardian verdict is `needs_approval`, the run pauses
-after step 7 and emits `approval.requested` (concierge) → `approval.granted` or
-`approval.denied` (human) before continuing or ending in `run.blocked`. A `deny`
-verdict skips straight to `run.blocked` (system) with the tripped rule recorded.
+**Escalation.** On `needs_approval` the run pauses after step 8 and emits
+`approval.requested` (concierge), then `approval.granted` or `approval.denied`
+(human). A grant returns to step 7: time has passed, so the price is fetched
+and checked again before anything is released.
+
+**Deny.** Goes straight to `run.blocked` with the tripped rule recorded.
 
 ## Guardian evaluation sequence
 
-Every payment-touching action passes through the Guardian in a fixed order. This
-is the six-step sequence behind a single `guardian.evaluated` event:
+Every checkout request, in either mode, passes through the Guardian in a fixed
+order (W4). Before the checks run, the request is matched against the Analyst's
+decision: a `quote_id` that was not the one chosen is refused outright.
 
-1. **Receive** the proposed action — what, how much, from whom, and against which quote (`ProposedAction`).
-2. **Run all seven checks** against it: per-transaction cap · session budget · velocity limit · merchant allowlist · category rules · tiered approval threshold (auto/notify/require-human) · stale-quote guard. The first six are the commodity spend controls; the stale-quote guard (block if price/availability moved >X% since Scout's quote) is the differentiator.
+1. **Receive and re-quote** — take the proposed action and fetch the same item's price and availability again from its source. If the source can't be reached, the stale-quote guard fails: no fresh price, no checkout.
+2. **Run all seven checks** against it: per-transaction cap · session budget · velocity limit · merchant allowlist · category rules · tiered approval threshold (auto/notify/require-human) · stale-quote guard. The first six are the commodity spend controls; the stale-quote guard (block if price/availability moved >X% since Scout's quote) is the differentiator, and with live sources it does real work. A merchant that isn't on the allowlist needs approval rather than being denied, because live search will keep finding new ones.
 3. **Combine** the individual verdicts into one decision: `allow`, `deny`, or `needs_approval`.
 4. **Escalate if `needs_approval`** — pause the run and hand off to the Concierge (dashboard queue now; ElevenLabs voice call in W10).
 5. **Write the record** — every rule checked, each individual verdict, the rule version, and the final outcome, as an append-only audit record.

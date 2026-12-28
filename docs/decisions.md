@@ -135,3 +135,24 @@ generated migration and a 3-item seed.
 
 - `architecture.md` status table re-anchored from "end of W2 s1" to "end of W3"; agent pipeline, Stripe handler, SSE stream, discovery, Analyst decline, Langfuse and the plain web event log all promoted to ✅ built. Component diagram now shows `discover` feeding `ingest` via Claude's `web_search`, and `websearch` listed as an adapter type.
 - `design.md` resynced to end of W3: added §8 (agent pipeline — shape, contracts, decline, tokens, observability, run lifecycle, verified-live metrics), §9 (ingestion with the open-web discovery sub-section), §10 (what remains: Guardian, renderers, approvals + card rail); §11 trimmed to the three questions still genuinely open (idempotency enforcement, audit store shape, intent reproducibility). No code changes; this entry documents the sync and the point at which the map caught up to the territory.
+
+## Pivot: live agents, no stored catalogue (2026-12-28)
+
+Decided and documented; not built yet. This is W3b.
+
+- **Agents search live on every run; the product catalogue goes.** A stored price is stale by definition, and the audit found ours were worse than stale: cached pages never expired but were stamped with a fresh `fetched_at`, which would have blinded the stale-quote guard. Supersedes the W2 ingestion decisions ("many stores, declared") and "discovery runs *before* Scout, not inside it".
+- **Shopify's Global Catalog is the main source, open-web search the second.** It is a machine-published search across Shopify merchants, returning price, availability, seller and a checkout link, so rule 6 holds. The open web alone was too thin: all four large UK retailers in the October test answered 403. Supersedes "open-web product search deferred" (W2). Not yet tried live, and its docs conflict on whether a token is needed, so one call comes before any code.
+- **Prices travel as a `Quote`, and agents pass only its `quote_id`.** Code parses every price from structured data; a model can read one but never supply one. This extends "the model finds pages, the merchant states the price" to the whole pipeline.
+- **The event log becomes the source of truth for a run, and `RunState` a view rebuilt from it.** Today that state lives only in server memory, so a restart, or a long wait for approval, would lose it.
+- **Scout becomes model-driven.** It was deterministic because looking things up in a known catalogue is not judgment; choosing queries and knowing when to stop on the live web is. The cost is reproducibility, so demos and the W7 comparison replay recorded quotes. Supersedes the W3 "Scout uses no model" decision and resolves its intent-pinning gap.
+- **Two endings, chosen when the run starts: `human` and `sandbox`.** `human` stops at the real store's checkout link and never claims it was paid. `sandbox` runs the approved quote through our ACP merchant on Stripe test mode. Rejected: agents paying real stores, which needs Shopify's permission or a buyer's sign-in and would break rule 5.
+- **An unknown merchant needs approval instead of being denied.** Live search will keep finding stores no allowlist has heard of; denying them all would make live search pointless.
+- **The Guardian re-fetches the price itself, and again after any approval.** If it can't, the check fails.
+- **Quoted prices are kept only in the append-only event log, as evidence.** Whether Shopify's terms allow that is still to be confirmed (its guidelines cap price caching at 10 minutes).
+- **Labelled W3b, not a renumbering.** This log, the tags and code comments already refer to W4–W10.
+- **UI for humans and agents alike is a goal, not a current task.** It starts with a design pass at W5. Fixed now: agents can never grant an approval meant for a human.
+
+## Repo audit (2026-12-28)
+
+- Defects found are listed in `design.md` §12. The one that matters most: the audit trail can report the Analyst's choice as the purchase when something else was bought.
+- **Doc corrections:** `architecture.md` listed a `static-file` adapter that was never built (only the event schema's enum mentions it), counted 14 events where there are 15, and gave the wrong path for `discover.ts`. The README still described the agent pipeline as in progress.
