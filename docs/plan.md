@@ -2,7 +2,7 @@
 
 Transcribed from `docs/brief.md` §8. Each weekend is 10+ hrs. **Objective** =
 what gets built; **Definition of done** = the "ship line" that closes the
-weekend. Tag each weekend `w1`…`w10` on merge to `main`.
+weekend. All work is on `main`; tag each weekend `w1`…`w10` when it is done.
 
 **Where we are:** W1–W3b are built. **W4, the Guardian, is built and connected,** and has
 stopped a live run. Still to do before tagging it: the owner's line-by-line review.

@@ -246,3 +246,7 @@ Decided and documented; not built yet. This is W3b.
 
 - **`RunState` stays a plain object for now.** The steps run in one fixed order, so nothing more is needed. LangGraph was considered: its saving and resuming would be a second copy of what the event log already holds.
 - **In W7, a paused run is rebuilt from the event log,** so waiting for a person survives a restart. Each step will return its result in the same change, instead of writing to shared state.
+
+## One branch (2026-12-29)
+
+- **All work happens on `main`.** One person works here, so weekend branches had no reviewer and kept finished work out of sight. The full checks run before each push instead, and tags still mark the weekends.

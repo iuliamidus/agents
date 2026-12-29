@@ -71,7 +71,7 @@ First session: run `/permissions`. Sensible posture for this project:
 Keeping `pnpm add` on ask-mode is your dependency-diet enforcement.
 
 ### 1.5 Git rhythm
-- Branch per weekend (`w1-foundations`, `w2-merchant` …), merge to `main` when the weekend's definition-of-done passes, tag it (`w1`, `w2` …).
+- Work straight on `main`; there is one developer. Run `pnpm typecheck && pnpm test && pnpm lint` before every push, and tag the weekend (`w1`, `w2` …) when its definition-of-done passes.
 - Commit per working increment, not per session. Ask Claude to write commit messages; read them before accepting.
 - End each weekend by asking Claude Code: *"Update docs/decisions.md with the decisions made this weekend, one line each."* That file becomes teardown raw material.
 
@@ -150,7 +150,7 @@ Propose today's session plan as 3–6 concrete tasks. Do not write code yet.
 
 `.claude/commands/ship-check.md`:
 ```markdown
-Run pnpm typecheck, pnpm test, pnpm lint. Then review the diff since main for:
+Run pnpm typecheck, pnpm test, pnpm lint. Then review everything not yet pushed (git diff origin/main) for:
 (1) types redefined outside packages/schema, (2) new dependencies,
 (3) any code path that could hit a non-test Stripe key, (4) guardian code
 without tests. Report findings as a checklist. Fix nothing yet.
@@ -417,7 +417,7 @@ Claude Code is mostly off this weekend; claude.ai/Cowork for drafting.
 
 1. **You review everything in `packages/guardian` line-by-line.** Elsewhere, review plans and diffs; there, review code. It's the artifact you'll be interviewed on.
 2. **Invented APIs are the #1 generated-code failure.** If output references an endpoint or option you can't find in the fetched docs, stop and make it re-read the source.
-3. **Schema drift is the #2 failure.** `/ship-check` catches locally-redefined types; run it before every merge to main.
+3. **Schema drift is the #2 failure.** `/ship-check` catches locally-redefined types; run it before every push.
 4. **When a session goes sideways:** don't argue with it. `/rewind` to the last good checkpoint, or `/clear` and re-prompt smaller. Ten minutes of re-prompting beats an hour of correction spirals.
 5. **Cost sanity:** `/cost` occasionally; long sessions with big contexts are where spend hides. `/compact` is your friend.
 6. **Keep CLAUDE.md pruned.** If a rule stops preventing real mistakes, delete it. If a procedure is repeatable, it's a slash command. A stale CLAUDE.md rule is worse than none — Claude will confidently follow it.
