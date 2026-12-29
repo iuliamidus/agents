@@ -259,7 +259,8 @@ const RunBlocked = defineEvent("run.blocked", "system", {
     "approval_denied",
     "approval_timeout",
     "no_suitable_candidate",
-    // The shop's own price was not the quoted one, and nobody was there to ask.
+    // No longer written: the Guardian decides this now (`stale_quote_guard`). Kept
+    // because runs saved before 2026-12-29 use it, and they must stay readable.
     "store_price_mismatch",
     "error",
   ]),
