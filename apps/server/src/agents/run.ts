@@ -140,23 +140,9 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
         return finish(db, runId, root, "blocked");
       }
 
+      // Only finds out. What a difference means is the Guardian's decision, so that
+      // every refusal is made in one place and leaves an audit record.
       await step("check-store", () => checkStore(ctx, sources));
-
-      // A human sees the difference beside the link and decides. A sandbox run
-      // has nobody to ask, so it stops rather than pay a price the shop
-      // doesn't charge.
-      const check = state.storeCheck;
-      if (
-        mode === "sandbox" &&
-        (check?.result === "price_differs" || check?.result === "currency_differs")
-      ) {
-        await ctx.emit({
-          actor: "system",
-          type: "run.blocked",
-          payload: { reason: check.detail, blocked_by: "store_price_mismatch", rule: null },
-        });
-        return finish(db, runId, root, "blocked");
-      }
 
       // The mode decides which tools exist. A `human` run has none that can pay.
       const tools = mode === "human" ? handOffTools() : checkoutTools(payments, tokens);

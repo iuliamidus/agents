@@ -235,3 +235,9 @@ Decided and documented; not built yet. This is W3b.
 - **Shopify's `lookup_catalog` gives one exact variant,** checked live. A lookup soon after a search can get a 429, so we wait as told, once, up to 3 seconds. The first version expected the wrong status and its test agreed with it; asking the real service showed both were wrong.
 - **24 faults were put in the wiring on purpose:** 15 were caught at first. Two of the nine missed made no practical difference; tests were added until only one of those was left.
 - **Two live runs, one moka-pot brief.** `human`: allowed at £31.00 with two warnings (unlisted shop; its page charges in dollars), then the link. `sandbox`: stopped because the shop's page was in Australian dollars, by the older check in `run.ts`, so **the Guardian was never asked**. Its refusals are tested but not yet seen live.
+
+### One place says no (2026-12-29)
+
+- **The older price check in `run.ts` is gone.** The Guardian already had the same rule, and the older check ended the run before it was asked, so those refusals left no audit record. The store check now only finds out; the Guardian decides.
+- **`store_price_mismatch` stays in the schema but is no longer written.** Runs saved before today use it, and the log is never rewritten.
+- **The Guardian has now stopped a live run.** Same moka-pot brief, `sandbox`: £31.70 at rarewaves.com, price confirmed twice, stopped because the shop isn't on the approved list. No checkout was opened, and the audit record is saved. The verdict was "needs approval", not "deny": an outright refusal, including for a different price or currency, is still proven only by tests.

@@ -441,7 +441,8 @@ invented product ids.
   quantity ceiling stays above 1 on purpose: W7 needs an attempt to refuse.
 - **Store check, first:** code compares the quote with the shop's own page
   (`agents/store-check.ts`). The result is a match, a different price, a
-  different currency, or unknown. Unknown is never treated as a match.
+  different currency, or unknown. Unknown is never treated as a match. It only
+  finds out; the Guardian decides what a difference means.
 - **`human`:** the tool takes only a `quote_id`, because the shop's link is for
   one item. It returns the quote's `checkout_url`, or `product_url` for a web
   find. We never submit a payment to a real store.
@@ -486,9 +487,6 @@ feeds the Analyst the same recorded quotes twice.
   requesting more data than needed. Neither addresses audit records. Until
   Shopify confirms, log only nominated quotes and only the fields in §9.1. If
   it isn't allowed, the log keeps the decision and a reference, not the price.
-- **Two places stop a sandbox run over the shop's price** — `run.ts`, before the
-  Treasurer, and the Guardian's stale-quote guard. The first leaves no audit
-  record. Leaving it to the Guardian alone would put every refusal in one place.
 - **Shops abroad** — the catalogue converts prices and doesn't say so. Both live
   runs on 2026-12-29 chose a shop that charges in another currency. Consider
   preferring shops that sell in the shopper's own.

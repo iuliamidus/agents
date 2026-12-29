@@ -163,8 +163,9 @@ with events written alongside, rather than being rebuilt from them (rule 2):
 
 Before either ending, our code reads the chosen item's price on the shop's own
 page and records it as `treasurer.store_checked`. In `human` mode any difference,
-or a page we couldn't read, is shown beside the link. A `sandbox` run stops if
-the price or currency differs, because there is nobody to ask.
+or a page we couldn't read, is shown beside the link. In a `sandbox` run there is
+nobody to show it to, so the Guardian refuses if the price or currency differs
+(`stale_quote_guard`), and the refusal is in the audit record.
 
 Both pass through the same Guardian. The amount it checks is the item price;
 in `human` mode the store sets shipping, tax and the final total at its own

@@ -578,10 +578,20 @@ describe("the two endings", () => {
     expect(find("treasurer.checkout_handed_off")).toBeDefined();
   });
 
-  it("stops a sandbox run when the shop's price is not the quoted one", async () => {
-    const { status } = await go("sandbox", inEuros);
+  it.each([
+    ["currency", inEuros],
+    ["price", async () => [aListing({ minor: 4899 })]],
+  ])("has the Guardian refuse a sandbox run when the shop shows another %s", async (_, page) => {
+    const { status } = await go("sandbox", page);
     expect(status).toBe("blocked");
-    expect(find("run.blocked")).toMatchObject({ blocked_by: "store_price_mismatch" });
+    expect(find("guardian.evaluated")).toMatchObject({ verdict: "deny" });
+    expect(find("run.blocked")).toMatchObject({
+      blocked_by: "guardian",
+      rule: "stale_quote_guard",
+    });
+    // The refusal is on the permanent record, not only in the event log.
+    expect(db.select().from(auditRecords).all()).toHaveLength(1);
+    expect(find("treasurer.checkout_created")).toBeUndefined();
     expect(charges).toBe(0);
   });
 
