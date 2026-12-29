@@ -5,10 +5,10 @@ but every action passes through a policy-and-audit gateway (the *Guardian*), and
 every step is emitted as one typed event that drives two synchronized views: a
 playful **dollhouse** and an enterprise **audit console**.
 
-> **Status: early build.** Working today: the typed event stream, the agent
-> pipeline (Intent → Scout → Analyst → Treasurer), ACP checkout on Stripe test
-> mode, and a plain live view of each run. **Next:** replacing the stored
-> product catalogue with live search, then the Guardian, then the two views.
+> **Status: early build.** Working today: agents that search live shops (Intent →
+> Scout → Analyst → Treasurer), the Guardian in front of every checkout, ACP
+> checkout on Stripe test mode, and a plain live view of each run. **Next:** the
+> two views, then human approvals.
 > See the [plan](docs/plan.md) and
 > [what exists today](docs/architecture.md#implementation-status).
 
