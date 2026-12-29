@@ -223,3 +223,15 @@ Decided and documented; not built yet. This is W3b.
 - **The Guardian passes its suite without any test being changed.** Because it passed first time, 30 faults were put in on purpose: 26 were caught, one made no difference, and three showed missing tests, now added.
 - **Shop domains and blocked words are treated in opposite ways.** Words are tidied (accents, look-alike letters, invisible characters) so a disguise is seen through. Domains never are, because tidying would turn a fake shop into the listed one.
 - **An approval is spent when it lets something through,** even if that checkout then fails. Asking again is cheaper than one yes being used twice.
+
+### Connected to checkout (2026-12-29)
+
+- **A payment tool can't run without a permission,** and takes its amount from it. A wrapper alone could be forgotten when the next tool is added; now forgetting is a type error, and there would be nothing to pay.
+- **A no ends the run.** Letting the model try again with smaller numbers would let it find the limits by asking.
+- **The merchant charges the price the Guardian has just logged,** still found by `quote_id`. The buyer never tells the merchant a price.
+- **"No answer" from Stripe is no longer a decline.** A dropped connection may hide a charge, so the money stays counted as spent and nothing is retried. Only errors Stripe defines as refusals give it back.
+- **The audit table is separate from the event log,** and SQLite triggers refuse updates and deletes. A record that can't be read stops all checkouts, because a partial total would be too low.
+- **No shop is on the approved list yet.** So every sandbox run stops until W7 or until someone adds one in `guardian/policies.ts`. A `human` run over £100 stops too, since nobody can approve it yet.
+- **Shopify's `lookup_catalog` gives one exact variant,** checked live. A lookup soon after a search can get a 429, so we wait as told, once, up to 3 seconds. The first version expected the wrong status and its test agreed with it; asking the real service showed both were wrong.
+- **24 faults were put in the wiring on purpose:** 15 were caught at first. Two of the nine missed made no practical difference; tests were added until only one of those was left.
+- **Two live runs, one moka-pot brief.** `human`: allowed at £31.00 with two warnings (unlisted shop; its page charges in dollars), then the link. `sandbox`: stopped because the shop's page was in Australian dollars, by the older check in `run.ts`, so **the Guardian was never asked**. Its refusals are tested but not yet seen live.

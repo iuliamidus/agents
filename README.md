@@ -37,7 +37,7 @@ on it. Open House is a working demo of that layer, built around three ideas:
 
 ## How it works
 
-This is the target design; live search and the Guardian are not built yet.
+All of this works today, except human approvals and the two finished views.
 
 ```
 Human brief
@@ -80,7 +80,7 @@ robots.txt.
 | 1 | Per-transaction cap | Block a single purchase above a limit |
 | 2 | Session budget | Block once cumulative spend for a run exceeds its budget |
 | 3 | Velocity limit | Block too-many-purchases-too-fast |
-| 4 | Merchant allowlist | Merchants not on the list need human approval |
+| 4 | Merchant allowlist | A shop not on the list is flagged when a human pays, and needs approval when an agent does |
 | 5 | Category rules | Allow/deny by product category |
 | 6 | Tiered approval thresholds | auto / notify / require-human above set amounts |
 | 7 | Stale-quote guard | Block if price/availability moved since Scout's quote |
@@ -97,7 +97,7 @@ apps/
   web/         Next.js: live run view (console + dollhouse planned)
 packages/
   schema/      Zod: the event model, quotes, shared value objects
-  guardian/    the OSS policy + audit gateway (standalone; not built yet)
+  guardian/    the OSS policy + audit gateway (standalone)
 docs/          brief · playbook · plan · architecture · design · decisions
 ```
 

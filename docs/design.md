@@ -9,7 +9,8 @@ summarizes and explains, it does not override it.
 Status: **W3b** built. A brief leads to a live search, a reasoned decision, and
 one of two endings: the shop's own checkout link, or a Stripe test payment.
 There is no stored catalogue. Shopify and web search are both verified live.
-**Next is W4**, the Guardian: see `guardian-tests.md`.
+**W4, the Guardian, is built and connected**: see `guardian-tests.md`, and
+`architecture.md` for how it wraps the payment tools.
 
 ---
 
@@ -446,9 +447,7 @@ invented product ids.
   find. We never submit a payment to a real store.
 - **`sandbox`:** creates an ACP session whose item id is the `quote_id`, priced
   from the approved re-quote. The Stripe token is scoped to the amount the
-  Guardian approved, rather than the Analyst's figure as today.
-- **Until W4** the endings run without a Guardian. That is acceptable because
-  neither can move real money.
+  Guardian approved.
 
 ### 9.5 Testing and demos
 
@@ -459,9 +458,9 @@ feeds the Analyst the same recorded quotes twice.
 
 ---
 
-## 10. Planned after W3b
+## 10. After W3b
 
-- **Guardian (`packages/guardian`, W4).** A standalone, TDD-first package
+- **Guardian (`packages/guardian`, W4, built).** A standalone, TDD-first package
   wrapping checkout tool calls as middleware. `guardian.evaluate(action)`
   fetches a fresh quote through an injected function, runs the seven checks
   (see `architecture.md` §Guardian evaluation sequence), folds them into one
@@ -482,20 +481,17 @@ feeds the Analyst the same recorded quotes twice.
 
 - **Idempotency** — when to enforce `Idempotency-Key` on create/complete (needed
   before any real-money mode; accepted-not-enforced in test mode today).
-- **Audit store shape** — the append-only audit record table (W4) and whether
-  the event log and audit records share a table or are separate.
 - **Keeping quoted prices** — Shopify's usage guidelines cap price caching at 10
   minutes, and its API terms (§2.3.14) forbid building a product index or
   requesting more data than needed. Neither addresses audit records. Until
   Shopify confirms, log only nominated quotes and only the fields in §9.1. If
   it isn't allowed, the log keeps the decision and a reference, not the price.
-- **Unverifiable shops** — some shops refuse the store check (Blacks answered
-  403), so the human is told the price is unconfirmed. Decide in W4 whether the
-  Guardian should require approval for these. Converted prices, the reason for
-  the check, are settled: shown to a human, and a sandbox run stops.
-- **Category rules** — catalogue results carry no category field, so the
-  Guardian's category rule needs another basis: a category filter on the search,
-  or a classification that is recorded as ours.
+- **Two places stop a sandbox run over the shop's price** — `run.ts`, before the
+  Treasurer, and the Guardian's stale-quote guard. The first leaves no audit
+  record. Leaving it to the Guardian alone would put every refusal in one place.
+- **Shops abroad** — the catalogue converts prices and doesn't say so. Both live
+  runs on 2026-12-29 chose a shop that charges in another currency. Consider
+  preferring shops that sell in the shopper's own.
 - **Who counts as human** — approvals need a credential agents never hold, yet
   the project has no user accounts by design.
 - **Final total** — in `human` mode shipping and tax are set at the store, after
@@ -518,8 +514,7 @@ All fixed in W3b, each with a test.
    price rather than what was charged. Reproduced with the fake handler: ten of
    a different item for £400 against a £50 decision. Now the tool refuses any quote
    but the chosen one, and the trail reports what was paid for. An inflated
-   *quantity* still goes through on the fake handler: refusing it is the
-   Guardian's job (W4).
+   *quantity* is now refused by the Guardian (W4).
 2. ✅ **`payment_id` held our order id.** The processor's id was discarded in
    `acp/service.ts`, so a run couldn't be reconciled with Stripe.
 3. ✅ **Scout reported every source as `shopify`** (`agents/roles.ts`).

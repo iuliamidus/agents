@@ -8,7 +8,7 @@ design, and `docs/decisions.md` is the running decision log.
 
 > **Target vs. today.** The diagram and data flow below describe the target:
 > agents that search live, with no stored product catalogue. All of it
-> works today except the Guardian (W4) and approvals (W7). The
+> works today except approvals (W7). The
 > [implementation status](#implementation-status) table says which is which.
 
 ## Technology stack
@@ -20,7 +20,7 @@ design, and `docs/decisions.md` is the running decision log.
 | Server | Hono on `@hono/node-server` | ACP endpoints + SSE `/events` stream |
 | Web | Next.js (App Router) + Tailwind + shadcn/ui | plain live event log today; console + house renderers planned |
 | Validation | Zod | one schema layer; source of runtime + static types |
-| Database | SQLite via better-sqlite3 + Drizzle ORM | runs, events and sandbox checkout sessions; audit records in W4. |
+| Database | SQLite via better-sqlite3 + Drizzle ORM | runs, events, audit records and sandbox checkout sessions |
 | Live product data | Shopify Global Catalog (UCP over MCP); Claude `web_search` + JSON-LD | live. Called per run, never stored as a catalogue |
 | Payments | Stripe test mode, sandbox runs only | SPT → PaymentIntent handler verified live; fake handler kept for tests |
 | Agents | Anthropic TypeScript SDK (Opus for Intent/Analyst, Sonnet for Scout, Haiku for Treasurer) | hand-rolled sequential loop, no agent framework |
@@ -38,9 +38,12 @@ apps/
       acp/           checkout endpoints: types (wire), service (logic), routes (HTTP)
       agents/        hand-rolled Intent → Scout → Analyst → Treasurer pipeline
                      roles, outputs (model-facing Zod), tokens (SPT minting), run orchestrator
-                     tools/scout.ts and tools/checkout.ts are what agents can do
+                     tools/ is what agents can do; guard.ts puts the Guardian in
+                     front of every tool that can lead to a payment
+      guardian/      the demo limits, and the audit store in SQLite
       sources/       where Scout looks: Shopify catalogue client, guarded page
-                     fetcher, robots.txt, product-page (JSON-LD) reader
+                     fetcher, robots.txt, product-page (JSON-LD) reader, and
+                     requote (one exact item's price again)
       db/            Drizzle schema
       payments/      PaymentHandler seam (FakePaymentHandler + StripePaymentHandler)
       prompts/       Langfuse prompt management with committed fallbacks
@@ -50,7 +53,7 @@ apps/
   web/               Next.js: /runs list, /runs/[id] live event log (console + house planned)
 packages/
   schema/            Zod: event model (19 types), quote, policy and audit models, shared value objects
-  guardian/          the OSS policy + audit gateway (built, not yet connected)
+  guardian/          the OSS policy + audit gateway (standalone; knows nothing of this server)
 docs/                brief, playbook, plan, architecture, design, decisions
 ```
 
@@ -163,13 +166,13 @@ page and records it as `treasurer.store_checked`. In `human` mode any difference
 or a page we couldn't read, is shown beside the link. A `sandbox` run stops if
 the price or currency differs, because there is nobody to ask.
 
-Both will pass through the same Guardian (W4). The amount it checks is the item price;
+Both pass through the same Guardian. The amount it checks is the item price;
 in `human` mode the store sets shipping, tax and the final total at its own
 checkout, and the UI must say so.
 
 ## Implementation status
 
-What exists today (end of W3b). See `docs/plan.md` for the schedule.
+What exists today (W4). See `docs/plan.md` for the schedule.
 
 | Component | Status | Where |
 |---|---|---|
@@ -183,7 +186,7 @@ What exists today (end of W3b). See `docs/plan.md` for the schedule.
 | Plain live event log (web) | ✅ built | `apps/web/app/runs` |
 | Live Scout, quotes passed by id | ✅ built; Shopify and web-search paths both verified live | `apps/server/src/agents/tools/scout.ts`, `src/sources` |
 | Two endings, and the check against the shop's own page | ✅ built, both verified live | `apps/server/src/agents/tools`, `agents/store-check.ts` |
-| Guardian gateway (7 checks + audit) | 🟡 built and tested; not yet connected to checkout (W4) | `packages/guardian` |
+| Guardian gateway (7 checks + audit) | ✅ built and connected to both endings; `allow` verified live in a `human` run. Its refusals are covered by tests, not yet seen live | `packages/guardian`, `apps/server/src/agents/guard.ts`, `src/guardian` |
 | Console renderer | ⬜ W5 | `apps/web` |
 | House renderer (PixiJS) | ⬜ W6 | `apps/web` |
 | Concierge approvals + Issuing card rail | ⬜ W7 | — |
@@ -208,7 +211,7 @@ source of truth, never two implementations that can diverge.
 Every event shares the envelope `{ run_id, seq, ts, actor, type, payload }` and
 is validated against `packages/schema` before it reaches the stream, the DB, or
 either renderer. Items marked **new** or **changed** came with W3b's
-schema. Nothing emits the Guardian ones yet.
+schema.
 
 1. `run.created` (system) — the brief, region and currency. **Changed:** plus `mode` (`human` or `sandbox`).
 2. `brief.parsed` (system) — free text → structured `Intent`.
@@ -216,30 +219,51 @@ schema. Nothing emits the Guardian ones yet.
 4. `scout.candidate_added` (scout) — one per nominated candidate. **Changed:** carries the full `Quote`.
 5. `analyst.shortlisted` (analyst) — scored candidates against weighted criteria.
 6. `analyst.decided` (analyst) — the chosen `quote_id`, the rationale, and every rejected alternative with a reason.
-7. `guardian.requoted` (guardian) — **new:** the price and availability fetched again, next to the original.
-8. `guardian.evaluated` (guardian) — all seven verdicts and the combined decision.
-9. The ending:
-   - both, first: `treasurer.store_checked` (treasurer) — **new:** the quote against the shop's own page.
+7. `treasurer.store_checked` (treasurer) — **new:** the quote against the shop's own page.
+8. `guardian.requoted` (guardian) — **new:** the price and availability fetched again, next to the original.
+9. `guardian.evaluated` (guardian) — all seven verdicts and the combined decision.
+10. The ending:
    - `human`: `treasurer.checkout_handed_off` (treasurer) — **new:** the store link and the approved item amount.
    - `sandbox`: `treasurer.checkout_created`, then `treasurer.payment_authorized`. **Changed:** carries both the order id and the processor's payment id.
-10. `run.completed` (system) — **changed:** outcome `handed_off` or `purchased`, with the product and amount from step 9, not from the Analyst's choice.
+11. `run.completed` (system) — **changed:** outcome `handed_off` or `purchased`, with the product and amount from step 10, not from the Analyst's choice.
 
 **Decline.** When nothing is worth buying, step 6 is `analyst.declined` with a
 reason for every candidate, then `run.blocked` with
 `blocked_by: "no_suitable_candidate"`. The Treasurer never runs. Scout finding
 nothing ends the same way, straight after step 3.
 
-**Escalation.** On `needs_approval` the run pauses after step 8 and emits
+**Escalation.** On `needs_approval` the run will pause after step 9 (W7) and emit
 `approval.requested` (concierge), then `approval.granted` or `approval.denied`
-(human). A grant returns to step 7: time has passed, so the price is fetched
+(human). A grant returns to step 8: time has passed, so the price is fetched
 and checked again before anything is released.
 
-**Deny.** Goes straight to `run.blocked` with the tripped rule recorded.
+**Deny.** Goes straight to `run.blocked` with the tripped rule recorded. The model
+gets no second try, or it could keep asking until it found the limit. Until W7,
+`needs_approval` ends the same way, because nobody can be asked.
+
+## How a payment tool gets its permission
+
+`agents/guard.ts` wraps every payment tool. The Treasurer can't tell.
+
+| | `create_checkout_session` | `complete_checkout_session` | `hand_off_checkout` |
+|---|---|---|---|
+| Asks the Guardian (`evaluate`) | ✓ | | ✓ |
+| Uses the permission up (`redeem`) | | ✓ | ✓ |
+| Records how it ended (`settle`) | if it fails | ✓ | ✓ |
+
+- **There is no way around it.** `runTreasurer` only accepts wrapped tools, so
+  forgetting is a type error; and a tool reads its amount from the permission, so
+  without one there is nothing to pay.
+- **One amount throughout.** The merchant charges today's price as the Guardian
+  logged it, and the Stripe token is limited to that amount.
+- **"Declined" and "no answer" are different.** A decline gives the money back to
+  the budget. If we never heard back it stays counted as spent, and nobody retries.
+- **SQLite refuses edits and deletes** on the audit table, through triggers.
 
 ## Guardian evaluation sequence
 
 Every checkout request, in either mode, passes through the Guardian in a fixed
-order (W4). Before the checks run, the request is matched against the Analyst's
+order. Before the checks run, the request is matched against the Analyst's
 decision: a `quote_id` that was not the one chosen is refused outright.
 
 1. **Receive and re-quote** — take the proposed action and fetch the same item's price and availability again from its source. If the source can't be reached, the stale-quote guard fails: no fresh price, no checkout.
