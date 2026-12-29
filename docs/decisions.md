@@ -241,3 +241,8 @@ Decided and documented; not built yet. This is W3b.
 - **The older price check in `run.ts` is gone.** The Guardian already had the same rule, and the older check ended the run before it was asked, so those refusals left no audit record. The store check now only finds out; the Guardian decides.
 - **`store_price_mismatch` stays in the schema but is no longer written.** Runs saved before today use it, and the log is never rewritten.
 - **The Guardian has now stopped a live run.** Same moka-pot brief, `sandbox`: £31.70 at rarewaves.com, price confirmed twice, stopped because the shop isn't on the approved list. No checkout was opened, and the audit record is saved. The verdict was "needs approval", not "deny": an outright refusal, including for a different price or currency, is still proven only by tests.
+
+## Agent state, looking ahead to W7 (2026-12-29)
+
+- **`RunState` stays a plain object for now.** The steps run in one fixed order, so nothing more is needed. LangGraph was considered: its saving and resuming would be a second copy of what the event log already holds.
+- **In W7, a paused run is rebuilt from the event log,** so waiting for a person survives a restart. Each step will return its result in the same change, instead of writing to shared state.

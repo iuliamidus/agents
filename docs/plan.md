@@ -4,8 +4,9 @@ Transcribed from `docs/brief.md` §8. Each weekend is 10+ hrs. **Objective** =
 what gets built; **Definition of done** = the "ship line" that closes the
 weekend. Tag each weekend `w1`…`w10` on merge to `main`.
 
-**Where we are:** W1–W3b are built. **W4, the Guardian, is built and connected;** a
-refusal by it hasn't yet been seen in a live run.
+**Where we are:** W1–W3b are built. **W4, the Guardian, is built and connected,** and has
+stopped a live run. Still to do before tagging it: the owner's line-by-line review.
+W5 has started with the design pass.
 W3b was inserted on 2026-12-28 when the project moved from a stored catalogue to live search. Later weekends
 keep their numbers, because the decision log, tags and code refer to them; they
 just start one weekend later.
