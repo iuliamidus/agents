@@ -10,3 +10,6 @@ apps/*/tsconfig.tsbuildinfo
 .turbo
 .DS_Store
 coverage
+
+# Private notes
+CLAUDE.local.md
