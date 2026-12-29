@@ -66,7 +66,7 @@ export function createAcpRoutes(db: Db, payments: PaymentHandler): Hono {
     const body = await readBody(c, CompleteCheckoutSessionRequest);
     if (!body.ok) return c.json(badRequest, 400);
     const result = await completeCheckoutSession(db, c.req.param("id"), body.data, payments);
-    return c.json(result.body, result.status as 200 | 402 | 404 | 409 | 422);
+    return c.json(result.body, result.status as 200 | 402 | 404 | 409 | 422 | 502);
   });
 
   acp.post("/checkout_sessions/:id/cancel", async (c) => {

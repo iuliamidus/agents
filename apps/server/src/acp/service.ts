@@ -245,6 +245,10 @@ export async function completeCheckoutSession(
     session_id: session.id,
   });
   if (!result.ok) {
+    // The caller must be able to tell "declined" from "we never heard back".
+    if (result.uncertain) {
+      return { status: 502, body: errorBody("payment_unconfirmed", result.error) };
+    }
     return { status: 402, body: errorBody("payment_declined", result.error) };
   }
 

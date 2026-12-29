@@ -34,6 +34,8 @@ function stubClient(respond: (params: Record<string, unknown>) => unknown): {
   return { client, calls };
 }
 
+const stripeError = (type: string) => Object.assign(new Error(type), { type });
+
 const input: ChargeInput = {
   amount_minor: 4200,
   currency: "USD",
@@ -116,6 +118,25 @@ describe("StripePaymentHandler", () => {
     expect(result).toEqual({ ok: false, error: "Your card was declined." });
   });
 
+  // A lost answer is not a "no": the card may have been charged. Only errors that
+  // Stripe defines as "nothing happened" count as a decline.
+  it.each([
+    ["the connection dropped", () => Promise.reject(stripeError("StripeConnectionError"))],
+    ["Stripe had a fault", () => Promise.reject(stripeError("StripeAPIError"))],
+    ["something else broke", () => Promise.reject(new Error("boom"))],
+    ["the reply made no sense", () => Promise.resolve({ hello: 1 })],
+    ["the bank is still deciding", () => Promise.resolve({ id: "pi_1", status: "processing" })],
+  ])("says it doesn't know when %s", async (_, rawRequest) => {
+    const result = await new StripePaymentHandler({ rawRequest }).charge(input);
+    expect(result).toMatchObject({ ok: false, uncertain: true });
+  });
+
+  it("is sure that nothing was charged when the card was declined", async () => {
+    const rawRequest = () => Promise.reject(stripeError("StripeCardError"));
+    const result = await new StripePaymentHandler({ rawRequest }).charge(input);
+    expect(result).toEqual({ ok: false, error: "StripeCardError" });
+  });
+
   // An SPT breach (over max_amount, expired, revoked, granted to another
   // seller) is enforced by Stripe and arrives as a thrown error, not a status.
   it("surfaces a thrown Stripe error as a failed result, not an exception", async () => {
@@ -141,6 +162,7 @@ describe("StripePaymentHandler", () => {
     expect(result).toEqual({
       ok: false,
       error: "unrecognized PaymentIntent response from Stripe",
+      uncertain: true,
     });
   });
 });

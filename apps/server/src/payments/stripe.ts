@@ -91,12 +91,17 @@ export class StripePaymentHandler implements PaymentHandler {
       // Stripe's own decline for an SPT breach (over max_amount, expired,
       // revoked, wrong seller) arrives as a thrown StripeError, not a status on
       // a returned object. Surface its message; it is audit-trail content.
-      return { ok: false, error: stripeErrorMessage(err) };
+      const error = stripeErrorMessage(err);
+      return nothingCharged(err) ? { ok: false, error } : { ok: false, error, uncertain: true };
     }
 
     const parsed = paymentIntentSchema.safeParse(raw);
     if (!parsed.success) {
-      return { ok: false, error: "unrecognized PaymentIntent response from Stripe" };
+      return {
+        ok: false,
+        error: "unrecognized PaymentIntent response from Stripe",
+        uncertain: true,
+      };
     }
     const intent = parsed.data;
 
@@ -106,12 +111,26 @@ export class StripePaymentHandler implements PaymentHandler {
       // non-success as a decline rather than silently completing the order.
       const detail =
         intent.last_payment_error?.message ?? `payment intent status: ${intent.status}`;
-      return { ok: false, error: detail };
+      return intent.status === "processing"
+        ? { ok: false, error: detail, uncertain: true }
+        : { ok: false, error: detail };
     }
 
     return { ok: true, payment_id: intent.id };
   }
 }
+
+// Errors where Stripe has turned the request down. A dropped connection or a fault
+// on Stripe's side is not one of them, and neither is anything we don't recognise.
+const REFUSALS = new Set([
+  "StripeCardError",
+  "StripeInvalidRequestError",
+  "StripeAuthenticationError",
+  "StripePermissionError",
+  "StripeRateLimitError",
+]);
+const nothingCharged = (err: unknown) =>
+  typeof err === "object" && err !== null && "type" in err && REFUSALS.has(String(err.type));
 
 function stripeErrorMessage(err: unknown): string {
   if (err && typeof err === "object" && "message" in err) {

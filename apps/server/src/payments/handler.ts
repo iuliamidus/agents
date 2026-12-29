@@ -6,7 +6,11 @@
 // Next: a StripePaymentHandler that creates+confirms a PaymentIntent from the SPT
 // — same interface, so no endpoint code changes.
 
-export type PaymentResult = { ok: true; payment_id: string } | { ok: false; error: string };
+export type PaymentResult =
+  | { ok: true; payment_id: string }
+  // `uncertain` means we never learned the answer, so the money may have moved.
+  // Without it, nothing was charged.
+  | { ok: false; error: string; uncertain?: true };
 
 export interface ChargeInput {
   amount_minor: number;
