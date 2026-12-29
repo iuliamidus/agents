@@ -5,13 +5,10 @@
 // is the buyer half — deliberately separate from payments/, which is the
 // merchant half that receives the token.
 //
-// The token is scoped to the amount the Analyst decided on, and that is the
-// point rather than an implementation detail. Stripe enforces an SPT's
-// `max_amount` itself, so a Treasurer that tries to buy two of something — as
-// W7's injected listing will attempt — is refused by the rail, using a ceiling
-// the merchant cannot raise and the agent never sees. The Guardian will refuse
-// the same action a layer above for policy reasons; that both hold
-// independently is the whole defence-in-depth claim.
+// The token is limited to the amount the Guardian approved, and Stripe enforces
+// that limit itself. So even if our own code asked for more, the charge would be
+// refused by someone who doesn't have to trust us. That the two hold independently
+// is the defence-in-depth claim.
 
 import Stripe from "stripe";
 import { SPT_PREVIEW_API_VERSION } from "../payments/stripe.js";

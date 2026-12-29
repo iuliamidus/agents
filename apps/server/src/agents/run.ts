@@ -2,20 +2,24 @@
 // this is the file someone opens to understand what the system does.
 
 import { startActiveObservation, startObservation } from "@langfuse/tracing";
-import { REGIONS, type Region, type RunMode } from "@openhouse/schema";
+import { createGuardian } from "@openhouse/guardian";
+import { type Policy, REGIONS, type Region, type RunMode } from "@openhouse/schema";
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { runs } from "../db/schema.js";
+import { sqliteAuditStore } from "../guardian/audit-store.js";
+import { DEMO_POLICIES } from "../guardian/policies.js";
 import type { PaymentHandler } from "../payments/handler.js";
 import type { LiveSources } from "../sources/index.js";
 import { type EventListener, createEmitter } from "./emit.js";
+import { guardTools } from "./guard.js";
 import type { LlmClient } from "./llm.js";
 import { parseIntent, runAnalyst, runScout, runTreasurer } from "./roles.js";
 import { checkStore } from "./store-check.js";
 import { FakeTokenSource, type TokenSource } from "./tokens.js";
 import { checkoutTools } from "./tools/checkout.js";
 import { handOffTools } from "./tools/handoff.js";
-import { type AgentContext, type RunState, type ToolMiddleware, applyMiddleware } from "./types.js";
+import type { AgentContext, RunState } from "./types.js";
 
 export interface RunOptions {
   db: Db;
@@ -32,11 +36,8 @@ export interface RunOptions {
   listener?: EventListener;
   /** Supplied by the caller so it can return the id before the run finishes. */
   runId?: string;
-  /**
-   * Empty in W3. W4 passes [withGuardian(policy, auditStore)] and nothing else
-   * in this file changes — that is the point of the seam.
-   */
-  middleware?: ToolMiddleware[];
+  /** The Guardian's limits. There is always a Guardian; only its limits can be changed. */
+  policy?: Policy;
 }
 
 export interface RunResult {
@@ -45,10 +46,11 @@ export interface RunResult {
 }
 
 export async function startRun(options: RunOptions): Promise<RunResult> {
-  const { db, llm, payments, brief, region, mode, listener, middleware = [], sources } = options;
+  const { db, llm, payments, brief, region, mode, listener, sources } = options;
   const tokens = options.tokens ?? new FakeTokenSource();
   const runId = options.runId ?? `run_${crypto.randomUUID()}`;
   const currency = REGIONS[region].currency;
+  const policy = options.policy ?? DEMO_POLICIES[region];
   const now = new Date().toISOString();
 
   db.insert(runs)
@@ -69,12 +71,21 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
     intent: null,
     candidates: [],
     chosen: null,
+    reasons: null,
     declineReason: null,
     checkout: null,
     storeCheck: null,
     ending: null,
+    permit: null,
+    stopped: null,
   };
   const ctx: AgentContext = { db, state, emit: emitter.emit };
+  const guardian = createGuardian({
+    policy,
+    store: sqliteAuditStore(db),
+    requote: (quote) => sources.requote(quote, region),
+    emit: emitter.emit,
+  });
 
   // One trace per run: a run is exactly Langfuse's definition of a trace, one
   // self-contained unit of work.
@@ -150,7 +161,7 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
       // The mode decides which tools exist. A `human` run has none that can pay.
       const tools = mode === "human" ? handOffTools() : checkoutTools(payments, tokens);
       await step("treasurer", () =>
-        runTreasurer(ctx, llm, applyMiddleware(tools, middleware), currency, mode),
+        runTreasurer(ctx, llm, guardTools(tools, guardian, mode), currency, mode),
       );
 
       // How it actually ended, not what the Analyst chose. If those ever differ,
@@ -160,7 +171,8 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
         await ctx.emit({
           actor: "system",
           type: "run.blocked",
-          payload: {
+          // The Guardian's reason when it said no. Otherwise the Treasurer just stopped.
+          payload: state.stopped ?? {
             reason:
               mode === "human"
                 ? "treasurer finished without handing over a link"

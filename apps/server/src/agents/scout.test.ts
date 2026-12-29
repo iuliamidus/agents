@@ -76,6 +76,7 @@ async function play(steps: Step[], over: Partial<LiveSources> = {}) {
       asked.push(url);
       return [aListing({ source: "web" })];
     },
+    requote: async () => ({ status: "unavailable", reason: "Scout never asks for this" }),
     ...over,
   };
   const run = runScout(ctx, llm, sources, "uk");

@@ -1,7 +1,13 @@
+import type { FreshPrice, Quote, Region } from "@openhouse/schema";
 import type { Listing } from "./listing.js";
 import { listingsFromPage } from "./product-page.js";
 import { createPageGetter } from "./public-web.js";
-import { type CatalogQuery, searchShopifyCatalog } from "./shopify-catalog.js";
+import { sameOnPage, toFreshPrice } from "./requote.js";
+import {
+  type CatalogQuery,
+  lookUpShopifyVariant,
+  searchShopifyCatalog,
+} from "./shopify-catalog.js";
 
 export type { Listing } from "./listing.js";
 export { COUNTRY } from "./shopify-catalog.js";
@@ -12,15 +18,26 @@ export type { CatalogQuery } from "./shopify-catalog.js";
 export interface LiveSources {
   searchCatalog(q: CatalogQuery): Promise<Listing[]>;
   readPage(url: string): Promise<Listing[]>;
+  /** The same item's price now, from the source it was first quoted by. */
+  requote(quote: Quote, region: Region): Promise<FreshPrice>;
 }
 
 export function liveSources(): LiveSources {
   const getPage = createPageGetter();
+  const readPage = async (url: string) => {
+    const page = await getPage(url);
+    return listingsFromPage(page.text, page.url, new Date().toISOString());
+  };
   return {
     searchCatalog: (q) => searchShopifyCatalog(q),
-    async readPage(url) {
-      const page = await getPage(url);
-      return listingsFromPage(page.text, page.url, new Date().toISOString());
+    readPage,
+    async requote(quote, region) {
+      if (quote.source === "web") {
+        return toFreshPrice(sameOnPage(quote, await readPage(quote.product_ref)));
+      }
+      if (!quote.variant_ref) return toFreshPrice(null);
+      const { currency } = quote.price;
+      return toFreshPrice(await lookUpShopifyVariant({ id: quote.variant_ref, region, currency }));
     },
   };
 }

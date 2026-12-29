@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 // ACP checkout sessions. The full CheckoutSession wire object is rich and nested,
 // so we persist it as JSON in `sessionJson` and index only what we query on
@@ -48,6 +48,23 @@ export const events = sqliteTable(
   (t) => ({
     runSeqUnique: uniqueIndex("events_run_seq_unique").on(t.runId, t.seq),
   }),
+);
+
+// The Guardian's records: append-only, and what every spending total is worked out
+// from. Two triggers in the migration make SQLite itself refuse an update or a
+// delete, so "append-only" doesn't rest on our code behaving. Drizzle can't
+// describe triggers: they live only in 0003.
+export const auditRecords = sqliteTable(
+  "audit_records",
+  {
+    seq: integer("seq").primaryKey({ autoIncrement: true }),
+    recordId: text("record_id").notNull().unique(),
+    runId: text("run_id").notNull(),
+    ts: text("ts").notNull(),
+    kind: text("kind").notNull(), // evaluation | refusal | redemption | settlement
+    recordJson: text("record_json").notNull(), // JSON string: AuditRecord
+  },
+  (t) => ({ byRun: index("audit_records_run").on(t.runId) }),
 );
 
 export type CheckoutSessionRow = typeof checkoutSessions.$inferSelect;

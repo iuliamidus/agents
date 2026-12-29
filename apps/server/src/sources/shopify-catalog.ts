@@ -2,6 +2,7 @@
 //
 // Docs read before writing this (CLAUDE.md rule 4), and tried live 2026-12-28:
 //   https://shopify.dev/docs/agents/catalog/global-catalog
+// `lookup_catalog` read there and tried live 2026-12-29.
 //
 // JSON-RPC over HTTPS, no token. Each request names a public agent profile. The
 // default is Shopify's own example, which is for development: host one before
@@ -16,6 +17,8 @@ const EXAMPLE_PROFILE =
   "https://shopify.dev/ucp/agent-profiles/examples/2026-08-25/valid-with-capabilities.json";
 const TIMEOUT_MS = 10_000;
 const RESULTS = 10;
+/** Asked to wait longer than this, we give up instead. */
+const MAX_WAIT_S = 3;
 export const COUNTRY: Record<Region, string> = { uk: "GB", us: "US" };
 
 export interface CatalogQuery {
@@ -57,7 +60,53 @@ export async function searchShopifyCatalog(
   q: CatalogQuery,
   post: typeof fetch = fetch,
 ): Promise<Listing[]> {
-  const res = await post(ENDPOINT, {
+  const body = await ask(post, "search_catalog", {
+    query: q.query,
+    filters: {
+      ships_to: { country: COUNTRY[q.region] },
+      available: true,
+      // The ceiling is applied in USD at Shopify's own rate, so ask for a
+      // little more than the budget. Our code does the exact check.
+      ...(q.maxPriceMinor === null ? {} : { price: { max: Math.ceil(q.maxPriceMinor * 1.1) } }),
+    },
+    context: { address_country: COUNTRY[q.region], currency: q.currency },
+    pagination: { limit: RESULTS },
+  });
+  return parseCatalogReply(body, new Date().toISOString());
+}
+
+/** One exact variant, as it is now. Null if Shopify no longer lists it. */
+export async function lookUpShopifyVariant(
+  { id, region, currency }: { id: string; region: Region; currency: string },
+  post: typeof fetch = fetch,
+): Promise<Listing | null> {
+  const body = await ask(post, "lookup_catalog", {
+    ids: [id],
+    // Include sold-out items. Left out, "sold out" would look like "never existed".
+    filters: { available: false },
+    context: { address_country: COUNTRY[region], currency },
+  });
+  // The reply may include the product's other sizes and colours.
+  return (
+    parseCatalogReply(body, new Date().toISOString()).find((l) => l.variant_ref === id) ?? null
+  );
+}
+
+// Asks once more if we were too quick. The Guardian's lookup often lands within a
+// second of Scout's last search, and that is no reason to stop a purchase.
+async function ask(post: typeof fetch, tool: string, catalog: object): Promise<unknown> {
+  let res = await send(post, tool, catalog);
+  const wait = Number(res.headers.get("retry-after") ?? 1);
+  if (res.status === 429 && wait <= MAX_WAIT_S) {
+    await new Promise((r) => setTimeout(r, wait * 1000));
+    res = await send(post, tool, catalog);
+  }
+  if (!res.ok) throw new Error(`Shopify answered ${res.status}`);
+  return res.json();
+}
+
+function send(post: typeof fetch, tool: string, catalog: object): Promise<Response> {
+  return post(ENDPOINT, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -69,33 +118,16 @@ export async function searchShopifyCatalog(
       id: 1,
       method: "tools/call",
       params: {
-        name: "search_catalog",
+        name: tool,
         arguments: {
           meta: {
-            "ucp-agent": {
-              profile: process.env.OPENHOUSE_AGENT_PROFILE_URL || EXAMPLE_PROFILE,
-            },
+            "ucp-agent": { profile: process.env.OPENHOUSE_AGENT_PROFILE_URL || EXAMPLE_PROFILE },
           },
-          catalog: {
-            query: q.query,
-            filters: {
-              ships_to: { country: COUNTRY[q.region] },
-              available: true,
-              // The ceiling is applied in USD at Shopify's own rate, so ask for a
-              // little more than the budget. Our code does the exact check.
-              ...(q.maxPriceMinor === null
-                ? {}
-                : { price: { max: Math.ceil(q.maxPriceMinor * 1.1) } }),
-            },
-            context: { address_country: COUNTRY[q.region], currency: q.currency },
-            pagination: { limit: RESULTS },
-          },
+          catalog,
         },
       },
     }),
   });
-  if (!res.ok) throw new Error(`Shopify answered ${res.status}`);
-  return parseCatalogReply(await res.json(), new Date().toISOString());
 }
 
 export function parseCatalogReply(body: unknown, fetchedAt: string): Listing[] {

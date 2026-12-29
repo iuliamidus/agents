@@ -1,4 +1,4 @@
-import type { Event, Intent, Money, Quote } from "@openhouse/schema";
+import type { Event, Intent, Money, Quote, Rail, RejectedCandidate } from "@openhouse/schema";
 import type { z } from "zod/v4";
 import type { Db } from "../db.js";
 import type { StoreCheck } from "./store-check.js";
@@ -15,23 +15,6 @@ export interface Tool<I = unknown, O = unknown> {
   handler: (input: I, ctx: AgentContext) => Promise<O>;
 }
 
-// Middleware takes a tool and returns a tool of the *same shape*, which is what
-// lets it wrap without anything downstream noticing.
-//
-// This is the seam the Guardian occupies in W4:
-//
-//   const tools = [createCheckout, completeCheckout].map(withGuardian(policy));
-//
-// The Treasurer never learns the Guardian exists — and an agent that cannot see
-// the gateway cannot be talked out of calling it, which is the whole
-// defence-in-depth claim. Keep it that way: no `if (guardian)` in agent code.
-export type ToolMiddleware = <I, O>(tool: Tool<I, O>) => Tool<I, O>;
-
-// Apply middleware in order. W3 passes an empty list; W4 passes [withGuardian].
-export function applyMiddleware(tools: Tool[], middleware: ToolMiddleware[]): Tool[] {
-  return tools.map((tool) => middleware.reduce((wrapped, mw) => mw(wrapped), tool));
-}
-
 // ── Run state ───────────────────────────────────────────────────────────────
 //
 // Shared, mutable state threaded through the pipeline. Each role reads what the
@@ -44,6 +27,8 @@ export interface RunState {
   /** The only prices this run knows. Agents refer to them by `quote_id`. */
   candidates: Quote[];
   chosen: Quote | null;
+  /** Why the Analyst chose it, and why not the others. The Guardian's record keeps both. */
+  reasons: { rationale: string; alternatives_rejected: RejectedCandidate[] } | null;
   /** Set when the Analyst declined every candidate: why nothing was bought. */
   declineReason: string | null;
   /** The session the Treasurer opened, and what is in it. */
@@ -51,7 +36,17 @@ export interface RunState {
   /** What the shop's own page said about the chosen quote. */
   storeCheck: StoreCheck | null;
   /** Set only once payment succeeded or the link was handed over. What run.completed reports. */
-  ending: (Purchase & { outcome: "purchased" | "handed_off" }) | null;
+  ending:
+    | (Purchase &
+        ({ outcome: "purchased"; paymentId: string; rail: Rail } | { outcome: "handed_off" }))
+    | null;
+  /**
+   * What the Guardian allowed and hasn't been used yet. Payment tools take their
+   * amount from here and nowhere else. Only `guard.ts` sets it.
+   */
+  permit: { evaluation_id: string; quote_id: string; quantity: number; amount: Money } | null;
+  /** Set when the run must end without buying. */
+  stopped: Extract<Event, { type: "run.blocked" }>["payload"] | null;
 }
 
 export interface Purchase {

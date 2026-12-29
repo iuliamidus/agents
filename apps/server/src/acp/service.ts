@@ -1,5 +1,12 @@
-import { type Availability, type Money, type Quote, Quote as QuoteSchema } from "@openhouse/schema";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import {
+  type Availability,
+  type Event,
+  FreshPrice,
+  type Money,
+  type Quote,
+  Quote as QuoteSchema,
+} from "@openhouse/schema";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { events, checkoutSessions } from "../db/schema.js";
 import type { PaymentHandler } from "../payments/handler.js";
@@ -112,24 +119,34 @@ function load(db: Db, id: string): { session: CheckoutSession; order: Order | nu
 // How long after it was recorded a quote can still be checked out.
 const QUOTE_TTL_MS = 30 * 60 * 1000;
 
-// The merchant keeps no catalogue. An item id is a `quote_id`, and its price is
-// whatever the event log says that quote was: one record, which agents and the
-// checkout both read and neither can change.
+// The merchant keeps no catalogue. An item id is a `quote_id`, and its price is the
+// latest one the event log has for it: Scout's, or the Guardian's own check since.
+// One record, which agents and the checkout both read and neither can change.
 function findQuote(db: Db, quoteId: string): Quote | null {
-  const row = db
-    .select()
-    .from(events)
-    .where(
-      and(
-        eq(events.type, "scout.candidate_added"),
-        sql`json_extract(${events.payloadJson}, '$.quote.quote_id') = ${quoteId}`,
-      ),
-    )
-    .get();
-  if (!row || Date.now() - Date.parse(row.ts) > QUOTE_TTL_MS) return null;
-  const parsed = QuoteSchema.safeParse(JSON.parse(row.payloadJson).quote);
-  return parsed.success ? parsed.data : null;
+  const latest = (type: Event["type"], field: string) =>
+    db
+      .select()
+      .from(events)
+      .where(
+        and(eq(events.type, type), sql`json_extract(${events.payloadJson}, ${field}) = ${quoteId}`),
+      )
+      .orderBy(desc(events.ts), desc(events.seq))
+      .get();
+
+  const found = latest("scout.candidate_added", "$.quote.quote_id");
+  if (!found) return null;
+  const parsed = QuoteSchema.safeParse(JSON.parse(found.payloadJson).quote);
+  if (!parsed.success) return null;
+
+  const checked = latest("guardian.requoted", "$.quote_id");
+  if (!checked) return isRecent(found.ts) ? parsed.data : null;
+  // Checked again and no price came back: the old one is no longer good.
+  const fresh = FreshPrice.safeParse(JSON.parse(checked.payloadJson).fresh);
+  if (!fresh.success || fresh.data.status !== "fetched" || !isRecent(checked.ts)) return null;
+  return { ...parsed.data, price: fresh.data.price, availability: fresh.data.availability };
 }
+
+const isRecent = (ts: string) => Date.now() - Date.parse(ts) <= QUOTE_TTL_MS;
 
 export function createCheckoutSession(db: Db, req: CreateCheckoutSessionRequest): ServiceResult {
   const quantities = new Map<string, number>();

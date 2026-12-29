@@ -1,15 +1,14 @@
 // The Treasurer's tools: the payment-touching surface.
 //
-// These are the tools the Guardian wraps in W4. They are built as plain `Tool`
-// objects and assembled through `applyMiddleware`, so adding the gateway is a
-// change at the assembly site and nowhere else — the handlers below never learn
-// it exists.
+// The Guardian is asked before a session opens, and its permission is used up when
+// the session is paid (guard.ts). What it allowed arrives as `ctx.state.permit`,
+// and that is the only amount these handlers will pay.
 
 import { z } from "zod/v4";
 import { completeCheckoutSession, createCheckoutSession } from "../../acp/service.js";
 import type { PaymentHandler } from "../../payments/handler.js";
+import { NothingSpent, type PaymentTool } from "../guard.js";
 import type { TokenSource } from "../tokens.js";
-import type { Tool } from "../types.js";
 
 // Quantity is a closed set rather than a bounded integer. Two reasons:
 //
@@ -28,26 +27,26 @@ const CompleteInput = z.object({
   checkout_session_id: z.string(),
 });
 
-export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): Tool[] {
-  const create: Tool<z.infer<typeof CreateInput>, unknown> = {
+export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): PaymentTool[] {
+  const create: PaymentTool<z.infer<typeof CreateInput>, unknown> = {
     name: "create_checkout_session",
     description:
       "Open a checkout session for the chosen quote. Returns the session id, its status and the quoted totals.",
     inputSchema: CreateInput,
+    asksFor: (input) => input,
+    finishes: false,
+    precheck(_, { state }) {
+      if (state.ending) throw new Error("refused: this run has already paid for its item");
+      if (state.checkout) throw new Error("refused: a checkout session is already open");
+    },
     async handler(input, ctx) {
-      // The Treasurer executes a decision; it does not get to make another one.
-      // How many it asks for is a policy question, and is the Guardian's to
-      // refuse. Which item it asks for is not negotiable at all.
-      const chosen = ctx.state.chosen;
-      if (!chosen || input.quote_id !== chosen.quote_id) {
-        throw new Error(`refused: ${input.quote_id} is not the quote that was decided on`);
-      }
-      if (ctx.state.ending) throw new Error("refused: this run has already paid for its item");
+      const { chosen, permit } = ctx.state;
+      if (!chosen || !permit) throw new Error("refused: nothing has been approved");
 
-      // By id only. The merchant prices it from the logged quote, so what is paid
-      // is what was decided on.
+      // By id only. The merchant prices it from the event log, where the Guardian
+      // has just recorded today's price.
       const result = createCheckoutSession(ctx.db, {
-        items: [{ id: chosen.quote_id, quantity: input.quantity }],
+        items: [{ id: permit.quote_id, quantity: permit.quantity }],
       });
       const body = result.body as Record<string, unknown>;
       if (result.status >= 400) {
@@ -59,6 +58,12 @@ export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): To
         (t) => t.type === "total",
       );
       const amount = { amount_minor: total?.amount ?? 0, currency: String(body.currency) };
+      if (
+        amount.amount_minor !== permit.amount.amount_minor ||
+        amount.currency !== permit.amount.currency
+      ) {
+        throw new Error("refused: the merchant's total is not the amount that was approved");
+      }
       ctx.state.checkout = {
         sessionId,
         quoteId: chosen.quote_id,
@@ -83,26 +88,32 @@ export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): To
     },
   };
 
-  const complete: Tool<z.infer<typeof CompleteInput>, unknown> = {
+  const complete: PaymentTool<z.infer<typeof CompleteInput>, unknown> = {
     name: "complete_checkout_session",
     description: "Pay for an open checkout session and confirm the order.",
     inputSchema: CompleteInput,
-    async handler(input, ctx) {
-      const checkout = ctx.state.checkout;
-      if (!checkout || input.checkout_session_id !== checkout.sessionId) {
+    asksFor: null,
+    finishes: true,
+    precheck(input, { state }) {
+      if (input.checkout_session_id !== state.checkout?.sessionId) {
         throw new Error(`refused: ${input.checkout_session_id} was not opened by this run`);
       }
+    },
+    async handler(input, ctx) {
+      const { checkout, permit } = ctx.state;
+      if (!checkout || !permit) throw new NothingSpent("refused: nothing has been approved");
 
-      // Scope the token to what the Analyst decided, not to what the cart now
-      // says. If the Treasurer has since inflated the quantity, the amounts
-      // diverge and Stripe — not us — refuses the charge.
-      const decided = ctx.state.chosen?.price;
-      if (!decided) throw new Error("no decided amount to scope a payment token to");
-      const token = await tokens.mint({
-        maxAmountMinor: decided.amount_minor,
-        currency: decided.currency,
-        runId: ctx.state.runId,
-      });
+      // Limited to the approved amount. If the session's total were ever higher,
+      // Stripe would refuse the charge without having to trust any of our code.
+      const token = await tokens
+        .mint({
+          maxAmountMinor: permit.amount.amount_minor,
+          currency: permit.amount.currency,
+          runId: ctx.state.runId,
+        })
+        .catch((err: unknown) => {
+          throw new NothingSpent(err instanceof Error ? err.message : String(err));
+        });
 
       const result = await completeCheckoutSession(
         ctx.db,
@@ -116,11 +127,18 @@ export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): To
       );
       const body = result.body as Record<string, unknown>;
       if (!("payment_id" in result)) {
-        throw new Error(`payment failed: ${JSON.stringify(body)}`);
+        const why = `payment failed: ${JSON.stringify(body)}`;
+        // 5xx is "we never heard back". Anything else is a definite no.
+        throw result.status >= 500 ? new Error(why) : new NothingSpent(why);
       }
 
       const { sessionId, ...purchase } = checkout;
-      ctx.state.ending = { outcome: "purchased", ...purchase };
+      ctx.state.ending = {
+        outcome: "purchased",
+        paymentId: result.payment_id,
+        rail: "acp",
+        ...purchase,
+      };
 
       await ctx.emit({
         actor: "treasurer",
@@ -138,5 +156,5 @@ export function checkoutTools(payments: PaymentHandler, tokens: TokenSource): To
     },
   };
 
-  return [create as Tool, complete as Tool];
+  return [create as PaymentTool, complete as PaymentTool];
 }

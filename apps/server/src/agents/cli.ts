@@ -82,6 +82,17 @@ function summarize(e: Event): string {
       return `bought nothing, ${e.payload.candidates_rejected.length} rejected: ${e.payload.reason}`;
     case "treasurer.store_checked":
       return `${e.payload.result}: ${e.payload.detail}${e.payload.store_price ? ` (${e.payload.store_price.amount_minor} ${e.payload.store_price.currency})` : ""}`;
+    case "guardian.requoted":
+      return e.payload.fresh.status === "fetched"
+        ? `${e.payload.original.price.amount_minor} when found, ${e.payload.fresh.price.amount_minor} now`
+        : `no price: ${e.payload.fresh.reason}`;
+    case "guardian.evaluated":
+      return `${e.payload.verdict}${e.payload.rules
+        .filter((r) => r.verdict !== "pass")
+        .map((r) => `; ${r.rule} ${r.verdict}: ${r.detail}`)
+        .join("")}`;
+    case "guardian.refused":
+      return e.payload.reason;
     case "treasurer.checkout_handed_off":
       return `${e.payload.amount.amount_minor} before shipping, pay here: ${e.payload.url}`;
     case "treasurer.payment_authorized":

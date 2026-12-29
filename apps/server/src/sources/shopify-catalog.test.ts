@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseCatalogReply, searchShopifyCatalog } from "./shopify-catalog.js";
+import {
+  lookUpShopifyVariant,
+  parseCatalogReply,
+  searchShopifyCatalog,
+} from "./shopify-catalog.js";
 
 // The shape of a real reply (recorded 2026-12-28), with an invented shop.
 const variant = {
@@ -74,5 +78,67 @@ describe("the Shopify catalogue", () => {
       filters: { ships_to: { country: "GB" }, price: { max: 8800 } },
       context: { address_country: "GB", currency: "GBP" },
     });
+  });
+});
+
+describe("looking one variant up again", () => {
+  const ID = variant.id;
+  const answering = (...replies: Array<() => Response>) => {
+    const sent: string[] = [];
+    const post = (async (_url: string, init: RequestInit) => {
+      sent.push(String(init.body));
+      return replies[Math.min(sent.length, replies.length) - 1]?.();
+    }) as unknown as typeof fetch;
+    return { post, sent };
+  };
+  const lookUp = (post: typeof fetch) =>
+    lookUpShopifyVariant({ id: ID, region: "uk", currency: "GBP" }, post);
+  const ok =
+    (...variants: unknown[]) =>
+    () =>
+      Response.json(reply(...variants));
+  const busy = (after: string) => () =>
+    new Response("{}", { status: 429, headers: { "retry-after": after } });
+
+  // A size next to it may cost something else.
+  it("takes the price of that variant, not of another in the same reply", async () => {
+    const sibling = {
+      ...variant,
+      id: "gid://shopify/ProductVariant/2",
+      price: { amount: 1, currency: "GBP" },
+    };
+    const { post, sent } = answering(ok(sibling, variant));
+    expect((await lookUp(post))?.price).toEqual({ amount_minor: 5940, currency: "GBP" });
+    expect(JSON.parse(sent[0] ?? "").params).toMatchObject({
+      name: "lookup_catalog",
+      arguments: {
+        catalog: {
+          ids: [ID],
+          // Otherwise a sold-out item is reported as one that never existed.
+          filters: { available: false },
+          context: { address_country: "GB", currency: "GBP" },
+        },
+      },
+    });
+  });
+
+  it("has no answer when only other variants come back", async () => {
+    const { post } = answering(ok({ ...variant, id: "gid://shopify/ProductVariant/2" }));
+    expect(await lookUp(post)).toBeNull();
+  });
+
+  // Seen live: Shopify turns away a lookup that comes right after a search.
+  it("asks once more when told it was too quick, and only once", async () => {
+    const once = answering(busy("0"), ok(variant));
+    expect((await lookUp(once.post))?.price.amount_minor).toBe(5940);
+    const always = answering(busy("0"));
+    await expect(lookUp(always.post)).rejects.toThrow(/429/);
+    expect(always.sent).toHaveLength(2);
+  });
+
+  it("doesn't sit out a long wait", async () => {
+    const { post, sent } = answering(busy("60"));
+    await expect(lookUp(post)).rejects.toThrow(/429/);
+    expect(sent).toHaveLength(1);
   });
 });

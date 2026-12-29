@@ -50,6 +50,52 @@ const spt = {
   },
 };
 
+// The Guardian looks a price up again before each checkout, and logs what it saw.
+describe("a quote whose price has been checked again", () => {
+  const checked = (seq: number, minor: number | null, minutesAgo = 0) => {
+    const ts = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    const { price, availability, fetched_at } = aListing({ minor: minor ?? 0 });
+    db.insert(events)
+      .values({
+        id: `check_${seq}`,
+        runId: "r1",
+        seq,
+        ts,
+        actor: "guardian",
+        type: "guardian.requoted",
+        payloadJson: JSON.stringify({
+          quote_id: "demo-mug",
+          original: { price, availability, fetched_at },
+          fresh:
+            minor === null
+              ? { status: "unavailable", reason: "gone" }
+              : { status: "fetched", price, availability, fetched_at },
+        }),
+      })
+      .run();
+  };
+  const total = async () => {
+    const { res, body } = await createSession([{ id: "demo-mug", quantity: 1 }]);
+    return res.status === 201 ? body.totals.find((t) => t.type === "total")?.amount : res.status;
+  };
+
+  it("sells at the latest price", async () => {
+    checked(10, 1250, 2);
+    checked(11, 1230, 1);
+    expect(await total()).toBe(1230);
+  });
+
+  it("doesn't fall back to the old price when the check found none", async () => {
+    checked(10, null);
+    expect(await total()).toBe(422);
+  });
+
+  it("doesn't sell at a check that is itself out of date", async () => {
+    checked(10, 1250, 31);
+    expect(await total()).toBe(422);
+  });
+});
+
 describe("POST /checkout_sessions", () => {
   it("creates a session ready for payment with correct totals", async () => {
     const { res, body } = await createSession([{ id: "demo-kettle", quantity: 2 }]);

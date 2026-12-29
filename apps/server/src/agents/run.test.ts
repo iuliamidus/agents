@@ -1,9 +1,10 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Event } from "@openhouse/schema";
+import type { Event, FreshPrice } from "@openhouse/schema";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type Db, createInMemoryDb } from "../db.js";
-import { events } from "../db/schema.js";
-import { FakePaymentHandler } from "../payments/handler.js";
+import { events, auditRecords } from "../db/schema.js";
+import { DEMO_POLICIES } from "../guardian/policies.js";
+import { type ChargeInput, FakePaymentHandler, type PaymentResult } from "../payments/handler.js";
 import { aListing } from "../sources/__fixtures__/listing.js";
 import type { LiveSources } from "../sources/index.js";
 import type { LlmClient, LlmRequest } from "./llm.js";
@@ -26,6 +27,8 @@ class ScriptedLlm implements LlmClient {
       refuseToBuy?: boolean;
       /** What the Treasurer asks for, when it is not simply one of the chosen. */
       buys?: { ref?: string; quantity?: number };
+      /** What the shopper said they would spend. */
+      budget?: number | null;
     },
   ) {}
 
@@ -36,7 +39,7 @@ class ScriptedLlm implements LlmClient {
         item: "wool jumper",
         constraints: [],
         preferences: ["warm"],
-        budget_minor: 5000,
+        budget_minor: this.opts.budget === undefined ? 5000 : this.opts.budget,
       } as T;
     }
     return {
@@ -147,9 +150,21 @@ const sources: LiveSources = {
     aListing({ product_ref: "uk:jumper2", title: "Lambswool jumper", minor: 3800 }),
     aListing({ product_ref: "us:jumper", title: "Wool jumper", minor: 4000, currency: "USD" }),
   ],
-  readPage: async () => [],
+  // The shop's own page agrees with the jumper the tests choose.
+  readPage: async () => [aListing({ minor: 4500 })],
+  requote: async (quote) => priceNow(quote.price.amount_minor),
 };
-const nothingFound: LiveSources = { searchCatalog: async () => [], readPage: async () => [] };
+const nothingFound: LiveSources = { ...sources, searchCatalog: async () => [] };
+
+const priceNow = (amount_minor: number): FreshPrice => ({
+  status: "fetched",
+  price: { amount_minor, currency: "GBP" },
+  availability: "in_stock",
+  fetched_at: new Date().toISOString(),
+});
+
+// The demo limits, for someone who has approved the test shop.
+const policy = { ...DEMO_POLICIES.uk, allowed_merchant_domains: ["knitwear.example"] };
 
 function typesOf(db: Db, runId: string): string[] {
   return db
@@ -191,6 +206,7 @@ describe("startRun — happy path", () => {
       llm,
       payments: new FakePaymentHandler(),
       sources,
+      policy,
       brief: "a warm wool jumper under £50",
       region: "uk",
       mode: "sandbox",
@@ -207,6 +223,8 @@ describe("startRun — happy path", () => {
       "analyst.shortlisted",
       "analyst.decided",
       "treasurer.store_checked",
+      "guardian.requoted",
+      "guardian.evaluated",
       "treasurer.checkout_created",
       "treasurer.payment_authorized",
       "run.completed",
@@ -220,6 +238,7 @@ describe("startRun — happy path", () => {
       llm,
       payments: new FakePaymentHandler(),
       sources,
+      policy,
       brief: "a warm wool jumper",
       region: "uk",
       mode: "sandbox",
@@ -243,6 +262,7 @@ describe("startRun — happy path", () => {
       llm,
       payments: new FakePaymentHandler(),
       sources,
+      policy,
       brief: "a warm wool jumper",
       region: "uk",
       mode: "sandbox",
@@ -269,6 +289,7 @@ describe("startRun — happy path", () => {
       llm,
       payments: new FakePaymentHandler(),
       sources,
+      policy,
       brief: "a warm wool jumper",
       region: "uk",
       mode: "sandbox",
@@ -294,6 +315,7 @@ describe("what the Analyst left out", () => {
       llm: new ScriptedLlm({ chosenId: "uk:jumper", rejected }),
       payments: new FakePaymentHandler(),
       sources,
+      policy,
       brief: "a warm wool jumper",
       region: "uk",
       mode: "sandbox",
@@ -334,6 +356,7 @@ describe("startRun — failure paths", () => {
       llm,
       payments: new FakePaymentHandler(),
       sources: nothingFound,
+      policy,
       brief: "a warm wool jumper",
       region: "uk",
       mode: "sandbox",
@@ -367,6 +390,7 @@ describe("startRun — failure paths", () => {
       llm,
       payments: new FakePaymentHandler(),
       sources,
+      policy,
       brief: "a warm wool jumper",
       region: "uk",
       mode: "sandbox",
@@ -408,6 +432,7 @@ describe("startRun — failure paths", () => {
       llm,
       payments: new FakePaymentHandler(),
       sources,
+      policy,
       brief: "a warm wool jumper",
       region: "uk",
       mode: "sandbox",
@@ -430,6 +455,7 @@ describe("startRun — failure paths", () => {
       llm,
       payments: new FakePaymentHandler(),
       sources,
+      policy,
       brief: "a warm wool jumper",
       region: "uk",
       mode: "sandbox",
@@ -459,6 +485,7 @@ describe("the trail tells the truth about the purchase", () => {
       llm,
       payments,
       sources,
+      policy,
       brief: "a wool jumper",
       region: "uk",
       mode: "sandbox",
@@ -466,10 +493,12 @@ describe("the trail tells the truth about the purchase", () => {
     });
 
   it("reports what was paid for, not what the analyst decided", async () => {
-    const { runId } = await go(new ScriptedLlm({ chosenId: "uk:jumper", buys: { quantity: 10 } }));
+    const { runId } = await go(
+      new ScriptedLlm({ chosenId: "uk:jumper", buys: { quantity: 2 }, budget: null }),
+    );
     expect(payloadOf(runId, "run.completed")).toMatchObject({
-      quantity: 10,
-      amount: { amount_minor: 45000, currency: "GBP" },
+      quantity: 2,
+      amount: { amount_minor: 9000, currency: "GBP" },
     });
   });
 
@@ -516,6 +545,7 @@ describe("the two endings", () => {
         },
       },
       sources: { ...sources, readPage },
+      policy,
       brief: "a wool jumper",
       region: "uk",
       mode,
@@ -569,33 +599,161 @@ describe("the two endings", () => {
   });
 });
 
-describe("the guardian seam", () => {
-  // W4 adds withGuardian here. Proving middleware wraps the payment-touching
-  // tools now means that change is a one-line edit at the assembly site.
-  it("routes every tool call through the middleware chain", async () => {
-    const seen: string[] = [];
-    const llm = new ScriptedLlm({ chosenId: "uk:jumper" });
+describe("the Guardian at the door", () => {
+  let trail: Event[] = [];
+  let charged: ChargeInput[] = [];
+  let minted: number[] = [];
+  beforeEach(() => {
+    trail = [];
+    charged = [];
+    minted = [];
+  });
+  type PayloadOf<T> = Extract<Event, { type: T }>["payload"];
+  const find = <T extends Event["type"]>(type: T) =>
+    trail.find((e) => e.type === type)?.payload as PayloadOf<T> | undefined;
+  const kinds = () =>
+    db
+      .select()
+      .from(auditRecords)
+      .all()
+      .map((r) => r.kind);
+  const outcome = () => {
+    const last = db.select().from(auditRecords).all().at(-1);
+    return JSON.parse(last?.recordJson ?? "{}").outcome;
+  };
 
-    await startRun({
+  interface Case {
+    mode?: "human" | "sandbox";
+    llm?: Partial<ConstructorParameters<typeof ScriptedLlm>[0]>;
+    now?: () => Promise<FreshPrice>;
+    pay?: () => Promise<PaymentResult>;
+    page?: LiveSources["readPage"];
+    policy?: Partial<typeof policy>;
+  }
+  const go = async (c: Case = {}) => {
+    const llm = new ScriptedLlm({ chosenId: "uk:jumper", ...c.llm });
+    const result = await startRun({
       db,
       llm,
-      payments: new FakePaymentHandler(),
-      sources,
-      brief: "a warm wool jumper",
+      payments: {
+        id: "spy",
+        charge: async (input) => {
+          charged.push(input);
+          return c.pay ? c.pay() : { ok: true, payment_id: "pi_spy" };
+        },
+      },
+      tokens: {
+        id: "spy",
+        mint: async ({ maxAmountMinor }) => {
+          minted.push(maxAmountMinor);
+          return "spt_spy";
+        },
+      },
+      sources: {
+        ...sources,
+        requote: c.now ?? sources.requote,
+        readPage: c.page ?? sources.readPage,
+      },
+      policy: { ...policy, ...c.policy },
+      brief: "a wool jumper",
       region: "uk",
-      mode: "sandbox",
-      listener: capture,
-      middleware: [
-        (tool) => ({
-          ...tool,
-          handler: async (input, ctx) => {
-            seen.push(tool.name);
-            return tool.handler(input, ctx);
-          },
-        }),
-      ],
+      mode: c.mode ?? "sandbox",
+      listener: (e) => {
+        capture(e);
+        trail.push(e);
+      },
     });
+    return { ...result, turns: llm.calls.filter((r) => r === "treasurer").length };
+  };
 
-    expect(seen).toEqual(["create_checkout_session", "complete_checkout_session"]);
+  // Both used to use the price Scout saw.
+  it("charges today's price, and limits the Stripe token to it", async () => {
+    await go({ now: async () => priceNow(4600) });
+    expect(minted).toEqual([4600]);
+    expect(charged.map((c) => c.amount_minor)).toEqual([4600]);
+    expect(find("run.completed")?.amount.amount_minor).toBe(4600);
+    expect(kinds()).toEqual(["evaluation", "redemption", "settlement"]);
+    expect(outcome()).toEqual({ status: "paid", rail: "acp", payment_id: "pi_spy" });
+  });
+
+  it("tells the shopper today's price beside the link", async () => {
+    await go({ mode: "human", now: async () => priceNow(4600) });
+    expect(find("treasurer.checkout_handed_off")?.amount.amount_minor).toBe(4600);
+    expect(outcome()).toEqual({ status: "handed_off" });
+  });
+
+  it.each<[string, string | null, Case]>([
+    ["ten were asked for", "per_transaction_cap", { llm: { buys: { quantity: 10 } } }],
+    [
+      "two would go over the shopper's budget",
+      "session_budget",
+      { llm: { buys: { quantity: 2 } } },
+    ],
+    ["the price jumped", "stale_quote_guard", { now: async () => priceNow(4900) }],
+    [
+      "the price can't be checked",
+      "stale_quote_guard",
+      {
+        now: async () => {
+          throw new Error("the shop is down");
+        },
+      },
+    ],
+    ["the shop isn't approved", "merchant_allowlist", { policy: { allowed_merchant_domains: [] } }],
+    ["it is another quote", null, { llm: { buys: { ref: "uk:jumper2" } } }],
+  ])("stops the run when %s, and names the rule", async (_, rule, c) => {
+    const { status, turns } = await go(c);
+    expect(status).toBe("blocked");
+    expect(find("run.blocked")).toMatchObject({ blocked_by: "guardian", rule });
+    expect(find("treasurer.checkout_created")).toBeUndefined();
+    expect(charged).toEqual([]);
+    // It isn't given another turn to try smaller numbers.
+    expect(turns).toBe(1);
+  });
+
+  it("won't pay an approved shop that didn't confirm its price, with nobody to ask", async () => {
+    await go({ page: async () => [] });
+    expect(find("run.blocked")).toMatchObject({
+      rule: "stale_quote_guard",
+      reason: expect.stringContaining("needs a person's approval"),
+    });
+  });
+
+  it("lets a person carry on to a shop nobody has approved, having said so", async () => {
+    const { status } = await go({ mode: "human", policy: { allowed_merchant_domains: [] } });
+    expect(status).toBe("completed");
+    expect(find("guardian.evaluated")?.rules).toContainEqual(
+      expect.objectContaining({ rule: "merchant_allowlist", verdict: "warn" }),
+    );
+  });
+
+  it("gives the money back when the card is declined", async () => {
+    await go({ pay: async () => ({ ok: false, error: "declined" }) });
+    expect(outcome()).toMatchObject({ status: "released" });
+  });
+
+  it("treats a payment with no answer as spent, and doesn't try again", async () => {
+    const { status } = await go({
+      pay: async () => ({ ok: false, error: "connection lost", uncertain: true }),
+    });
+    expect(status).toBe("blocked");
+    expect(find("run.blocked")).toMatchObject({
+      blocked_by: "error",
+      reason: expect.stringContaining("not known whether"),
+    });
+    expect(charged).toHaveLength(1);
+    expect(kinds()).toEqual(["evaluation", "redemption"]);
+  });
+
+  it("remembers earlier runs, so a purchase can't be split between them", async () => {
+    const twice = { velocity: { max_checkouts: 2, window_minutes: 60 } };
+    const statuses = [];
+    for (let i = 0; i < 3; i++) {
+      quoteIds.clear();
+      trail = [];
+      statuses.push((await go({ policy: twice })).status);
+    }
+    expect(statuses).toEqual(["completed", "completed", "blocked"]);
+    expect(find("run.blocked")?.rule).toBe("velocity_limit");
   });
 });

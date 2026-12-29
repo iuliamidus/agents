@@ -19,6 +19,7 @@ import { REGIONS, type Region, type RunMode } from "@openhouse/schema";
 import { z } from "zod/v4";
 import { getPrompt } from "../prompts/index.js";
 import { COUNTRY, type LiveSources } from "../sources/index.js";
+import type { GuardedTool } from "./guard.js";
 import type { LlmClient, LlmRequest } from "./llm.js";
 import { AnalystOutput, IntentOutput } from "./outputs.js";
 import { SCOUT_LIMITS, type ScoutSearch, newSearch, scoutTools } from "./tools/scout.js";
@@ -293,6 +294,7 @@ export async function runAnalyst(
   });
 
   ctx.state.chosen = chosen;
+  ctx.state.reasons = { rationale: out.rationale, alternatives_rejected: rejected };
 }
 
 // ── Treasurer ───────────────────────────────────────────────────────────────
@@ -300,7 +302,7 @@ export async function runAnalyst(
 export async function runTreasurer(
   ctx: AgentContext,
   llm: LlmClient,
-  tools: Tool[],
+  tools: GuardedTool[],
   currency: string,
   mode: RunMode,
 ): Promise<void> {
@@ -342,6 +344,9 @@ export async function runTreasurer(
     messages.push({ role: "assistant", content: message.content });
 
     messages.push({ role: "user", content: await runToolCalls(message.content, tools, ctx) });
+
+    // Nothing the model says next could change the outcome.
+    if (ctx.state.stopped) return;
   }
 
   throw new Error("treasurer did not finish within its turn budget");
