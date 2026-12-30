@@ -120,7 +120,7 @@ The server listens on `http://localhost:3001` by default (`PORT` to override).
 ### Try a run
 
 Runs need an `ANTHROPIC_API_KEY` in `.env`, and each costs a few pence. Start one
-at `http://localhost:3000/runs`, or from the command line:
+at `http://localhost:3000`, or from the command line:
 
 ```bash
 # ends with the shop's own checkout link; nothing is bought

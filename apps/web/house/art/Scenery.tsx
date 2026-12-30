@@ -415,6 +415,12 @@ const Archive = () => (
     })}
     <rect x="270" y="680" width="364" height="113" fill="url(#corners)" />
     <rect x="250" y="665" width="880" height="40" fill="url(#ceiling)" />
+    <rect x="808" y="686" width="290" height="110" fill="#4a2c1e" />
+    <rect x="815" y="693" width="276" height="96" fill="#744a2c" />
+    <rect x="815" y="693" width="276" height="96" fill="url(#wood)" opacity=".7" />
+    <rect x="834" y="724" width="56" height="34" rx="3" fill="url(#gilt)" />
+    <rect x="840" y="737" width="44" height="8" rx="2" fill={INK} />
+    <rect x="908" y="710" width="164" height="62" fill="#f3e8d8" />
   </g>
 );
 

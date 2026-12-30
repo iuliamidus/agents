@@ -17,8 +17,8 @@ function Run({ id }: { id: string }) {
 
   const nav = (
     <>
-      <Link href="/runs" className="inline-flex min-h-11 items-center underline underline-offset-4">
-        All runs
+      <Link href="/" className="inline-flex min-h-11 items-center underline underline-offset-4">
+        New request
       </Link>
       <button
         type="button"

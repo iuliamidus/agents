@@ -8,13 +8,13 @@ import {
   type PointerEvent,
   type ReactNode,
   useEffect,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { Front, centreOnDoor } from "./Front";
 import { Doll, Portrait } from "./art/Doll";
-import { Defs, Facade, Scenery } from "./art/Scenery";
+import { Defs, Scenery } from "./art/Scenery";
 import { Director } from "./director";
 import styles from "./house.module.css";
 import {
@@ -213,6 +213,7 @@ function useShow(events: readonly Event[], opened: boolean) {
     let hold = 0;
     let focus = 690;
     let scroll: number | null = null;
+    centreOnDoor(scroller);
 
     const draw = (dt: number, now: number) => {
       const still = calm.matches;
@@ -366,9 +367,6 @@ export function House({
       : (stage.lastLine ?? (latest ? summarize(latest) : "The house is opening."));
   const thinking = opened && !done && director.filed >= events.length && !view.say;
 
-  // The scenery never changes, so it isn't re-rendered with the rest.
-  const front = useMemo(() => <Facade />, []);
-
   return (
     <div ref={root} className={styles.house}>
       <div data-scroller className={styles.scroller}>
@@ -450,12 +448,7 @@ export function House({
                 if (e.key === "Enter" || e.key === " ") setPanel({ kind: "record" });
               }}
             >
-              <rect x="808" y="686" width="290" height="110" fill="#4a2c1e" />
-              <rect x="815" y="693" width="276" height="96" fill="#744a2c" />
-              <rect x="815" y="693" width="276" height="96" fill="url(#wood)" opacity=".7" />
-              <rect x="834" y="724" width="56" height="34" rx="3" fill="url(#gilt)" />
-              <rect x="840" y="737" width="44" height="8" rx="2" fill={INK} />
-              <rect x="908" y="710" width="164" height="62" fill="#f3e8d8" />
+              <rect x="808" y="686" width="290" height="110" fill="transparent" />
               <text
                 x="946"
                 y="754"
@@ -603,16 +596,7 @@ export function House({
             ))}
           </svg>
 
-          {(["left", "right"] as const).map((side) => (
-            <div
-              key={side}
-              className={`${styles.front} ${styles[side]} ${opened ? styles.open : ""}`}
-            >
-              <svg aria-hidden="true" viewBox={`${side === "left" ? 206 : 690} 60 484 597`}>
-                {front}
-              </svg>
-            </div>
-          ))}
+          <Front opened={opened} />
 
           <div data-bubble className={styles.bubble} hidden={!view.say}>
             {view.say}

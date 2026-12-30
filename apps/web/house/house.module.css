@@ -212,6 +212,99 @@
 .rules b::first-letter {
   text-transform: uppercase;
 }
+.sign {
+  position: absolute;
+  top: 78px;
+  left: 28px;
+  font-size: clamp(38px, 4.4vw, 68px);
+  line-height: 0.95;
+  color: var(--paper);
+  pointer-events: none;
+}
+.sign span {
+  display: block;
+}
+/* From the request below, up to the letterbox. */
+.posted {
+  position: absolute;
+  top: 70.6%;
+  left: 47.9%;
+  width: 3.4%;
+  translate: -50% -50%;
+  opacity: 0;
+}
+.posted.flying {
+  animation: post 1s cubic-bezier(0.5, 0, 0.2, 1) forwards;
+}
+@keyframes post {
+  0% {
+    opacity: 0;
+    transform: translate(-560%, 620%) rotate(-24deg) scale(2.6);
+  }
+  20% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.5, 0.15);
+  }
+}
+.request {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 4px 14px;
+  align-content: center;
+  align-items: end;
+  padding: 14px 28px 18px;
+  background: #1a1322;
+  color: var(--paper);
+}
+.request label {
+  display: grid;
+  gap: 2px;
+  color: #cbbfcf;
+  font-size: 14px;
+}
+.request :is(input, select) {
+  min-height: 48px;
+  color: var(--paper);
+  border-bottom: 1px solid #7b6a86;
+}
+.request input {
+  font-family: var(--font-display), serif;
+  font-size: 24px;
+}
+.request input::placeholder {
+  color: #9a8ba3;
+  opacity: 1;
+}
+.request select {
+  padding-right: 8px;
+  background: #1a1322;
+  font-size: 16px;
+}
+.request button {
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 3px;
+  background: var(--gilt);
+  color: var(--ink);
+  font-weight: 700;
+}
+.request p {
+  grid-column: 1 / -1;
+  min-height: 21px;
+  color: #cbbfcf;
+  font-size: 14px;
+}
+.request p[role="alert"] {
+  color: #ffb4a8;
+}
 .dock {
   flex: 1;
   display: grid;
@@ -317,10 +410,30 @@
   }
 }
 @media (max-width: 720px) {
+  .request {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-content: start;
+    padding: 18px 16px 24px;
+  }
+  .request select {
+    width: 100%;
+  }
+  .request input {
+    font-size: 21px;
+  }
+  .sign {
+    top: 7px;
+    left: 16px;
+    font-size: 28px;
+  }
+  .sign span {
+    display: inline;
+  }
   .world {
     min-width: 0;
     width: auto;
-    height: 540px;
+    height: 480px;
   }
   .scroller {
     display: flex;
@@ -334,7 +447,7 @@
     padding: 18px 16px 24px;
   }
   .top {
-    padding: 14px 16px;
+    padding: 0 16px;
   }
   .panel {
     top: 64px;

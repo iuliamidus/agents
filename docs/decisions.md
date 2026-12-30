@@ -260,3 +260,10 @@ Decided and documented; not built yet. This is W3b.
 - **Agents hand over a price tag, not the product,** because a `quote_id` is all they really pass. The parcel appears only after a test purchase.
 - **The house never offers a choice that doesn't exist.** The design let you approve a purchase; the app won't until approvals are built in W7.
 - **Tested with saved runs:** a link handed over, a test purchase, a Guardian stop and a failure. Those showed what invented data hadn't, such as a raw error message spilling out of its card.
+
+### The front door (2026-12-30)
+
+- **The home page is the same house with its front shut.** You post a request through the door, and the run's page opens it.
+- **Live runs were not live.** The web app compressed the event stream, and the compressor held events back until it had enough of them. The server now marks the stream `no-transform`. Replays hid this, because a finished run arrives all at once.
+- **One request can't be posted twice.** A double click started two paid runs, because the button was only disabled on the next render.
+- **Browser tests never post to port 3000.** One did, on 2026-12-30, and started a real run (`run_c80a33f9`, "A moka pot, nokey"). Nothing was bought. Tests now use a stand-in server on another port and check for it first.
