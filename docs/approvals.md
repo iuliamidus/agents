@@ -1,6 +1,7 @@
 # Approvals (W7, session 1)
 
-**Status: built 2026-12-30.** Not yet tried on a real run. Covers approvals only. The
+**Status: built 2026-12-30,** and tried on two real sandbox runs that day: one timed
+out (`run_aab7d82f`), one was approved and paid in test mode (`run_f21718e3`). Covers approvals only. The
 injected-listing demo and the card rail are separate W7 sessions.
 
 ## What you will see
