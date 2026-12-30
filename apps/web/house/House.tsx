@@ -2,6 +2,7 @@
 
 import { ApprovalCard, openQuestion } from "@/app/runs/[id]/ApprovalCard";
 import { DecisionCard, HandoffCard } from "@/app/runs/[id]/EventLog";
+import { ProductCard } from "@/app/runs/[id]/ProductCard";
 import { money, summarize } from "@/lib/events";
 import type { Event, RuleVerdict } from "@openhouse/schema";
 import {
@@ -618,7 +619,7 @@ export function House({
       <div className={styles.top}>{header}</div>
 
       {asked ? (
-        <aside className={styles.panel} aria-label="Question for you">
+        <aside className={`${styles.panel} ${styles.question}`} aria-label="Question for you">
           <ApprovalCard key={asked.payload.approval_id} asked={asked} events={events} />
         </aside>
       ) : panel ? (
@@ -759,7 +760,6 @@ function Ending({ events }: { events: Event[] }) {
   const handoff = events.find((e) => e.type === "treasurer.checkout_handed_off");
   const check = events.find((e) => e.type === "treasurer.store_checked");
   const last = events.at(-1);
-  const chosen = events.find((e) => e.type === "analyst.decided")?.payload.chosen;
   if (last?.type === "run.blocked") {
     return (
       <>
@@ -783,11 +783,8 @@ function Ending({ events }: { events: Event[] }) {
   return (
     <>
       <h2>{handoff ? "Your turn" : "Bought, in the test shop"}</h2>
-      {chosen && (
-        <p>
-          {chosen.title}, {money(last.payload.amount)}
-        </p>
-      )}
+      <ProductCard events={events} quantity={last.payload.quantity} />
+      <p>{money(last.payload.amount)}</p>
       {handoff ? (
         <HandoffCard handoff={handoff.payload} check={check?.payload} />
       ) : (

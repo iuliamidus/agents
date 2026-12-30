@@ -45,6 +45,27 @@ describe("the Shopify catalogue", () => {
     ]);
   });
 
+  it("keeps the picture of that variant, or the product's if it has none", () => {
+    const image = (url: string) => [
+      { type: "video", url: "https://cdn.example/v.mp4" },
+      { type: "image", url },
+    ];
+    const body = reply({ ...variant, media: image("https://cdn.example/red.jpg") }, variant, {
+      ...variant,
+      media: image("http://cdn.example/unsafe.jpg"),
+    });
+    Object.assign(body.result.structuredContent.products[0] ?? {}, {
+      media: image("https://cdn.example/any.jpg"),
+    });
+    expect(parseCatalogReply(body, AT).map((l) => l.image_url)).toEqual([
+      "https://cdn.example/red.jpg",
+      "https://cdn.example/any.jpg",
+      null,
+    ]);
+    // Odd pictures cost the picture, never the product.
+    expect(parseCatalogReply(reply({ ...variant, media: "none" }), AT)).toHaveLength(1);
+  });
+
   it("skips a malformed variant and drops an unsafe link, keeping the rest", () => {
     const noPrice = { ...variant, price: undefined };
     const badLink = { ...variant, checkout_url: "javascript:alert(1)" };

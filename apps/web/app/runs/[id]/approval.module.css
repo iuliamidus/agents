@@ -19,6 +19,22 @@
   font-size: 22px;
   font-weight: 700;
 }
+.picture {
+  display: block;
+  width: 100%;
+  height: min(170px, 17dvh);
+  margin-bottom: 12px;
+  object-fit: contain;
+  background: #fff;
+}
+.shop {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .card li {
   padding: 7px 0 7px 14px;
   border-left: 3px solid #f0913a;

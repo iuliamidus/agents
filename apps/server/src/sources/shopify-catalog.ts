@@ -28,6 +28,14 @@ export interface CatalogQuery {
   maxPriceMinor: number | null;
 }
 
+// Pictures, videos and 3D models, mixed. Nothing here is worth losing a product over.
+const Media = z
+  .array(z.object({ type: z.string(), url: z.string().nullish() }))
+  .nullish()
+  .catch(null);
+const pictureIn = (media: z.infer<typeof Media>) =>
+  media?.find((m) => m.type === "image")?.url ?? null;
+
 // Only the fields we use. Checked one variant at a time, so one odd product
 // doesn't cost us the rest of the results.
 const Variant = z.object({
@@ -39,6 +47,7 @@ const Variant = z.object({
   price: z.object({ amount: z.number().int(), currency: z.string() }),
   availability: z.object({ available: z.boolean() }).nullish(),
   options: z.array(z.object({ name: z.string(), label: z.string() })).nullish(),
+  media: Media,
   seller: z.object({ name: z.string(), url: z.string().nullish() }),
 });
 
@@ -49,7 +58,9 @@ const Reply = z.object({
       isError: z.boolean().nullish(),
       structuredContent: z
         .object({
-          products: z.array(z.object({ id: z.string(), variants: z.array(z.unknown()) })).nullish(),
+          products: z
+            .array(z.object({ id: z.string(), media: Media, variants: z.array(z.unknown()) }))
+            .nullish(),
         })
         .nullish(),
     })
@@ -157,6 +168,7 @@ export function parseCatalogReply(body: unknown, fetchedAt: string): Listing[] {
         availability: v.availability?.available ? "in_stock" : "out_of_stock",
         product_url: v.url ?? null,
         checkout_url: v.checkout_url ?? null,
+        image_url: pictureIn(v.media) ?? pictureIn(product.media),
         fetched_at: fetchedAt,
       });
       return listing ? [listing] : [];

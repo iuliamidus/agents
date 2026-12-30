@@ -3,6 +3,7 @@
 import { money } from "@/lib/events";
 import type { Event } from "@openhouse/schema";
 import { useEffect, useId, useState } from "react";
+import { ProductCard } from "./ProductCard";
 import styles from "./approval.module.css";
 
 type Asked = Extract<Event, { type: "approval.requested" }>;
@@ -20,7 +21,6 @@ export function openQuestion(events: readonly Event[]): Asked | null {
 /** Give each question its own `key`, so a refresh starts with an empty passcode. */
 export function ApprovalCard({ asked, events }: { asked: Asked; events: readonly Event[] }) {
   const { action, reason, approval_id, expires_at } = asked.payload;
-  const title = events.find((e) => e.type === "analyst.decided")?.payload.chosen.title;
   const human = events.find((e) => e.type === "run.created")?.payload.mode === "human";
   const [passcode, setPasscode] = useState("");
   const [sending, setSending] = useState<Words | null>(null);
@@ -54,10 +54,7 @@ export function ApprovalCard({ asked, events }: { asked: Asked; events: readonly
   return (
     <section className={styles.card} aria-label="Waiting for your answer">
       <h2>May we buy this?</h2>
-      <p className={styles.item}>
-        {action.quantity > 1 && `${action.quantity} × `}
-        {title ?? "The chosen item"}
-      </p>
+      <ProductCard events={events} quantity={action.quantity} />
       <p className={styles.price}>
         <strong>{money(action.amount)}</strong> at {action.merchant}
       </p>

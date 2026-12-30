@@ -34,6 +34,26 @@ describe("listingsFromPage", () => {
     });
   });
 
+  it.each([
+    ["a link", "https://cdn.example/a.jpg", "https://cdn.example/a.jpg"],
+    [
+      "a list",
+      ["https://cdn.example/a.jpg", "https://cdn.example/b.jpg"],
+      "https://cdn.example/a.jpg",
+    ],
+    [
+      "an object",
+      { "@type": "ImageObject", contentUrl: "https://cdn.example/a.jpg" },
+      "https://cdn.example/a.jpg",
+    ],
+    ["a relative link", "/a.jpg", "https://www.shop.example/a.jpg"],
+    ["an unsafe link", "javascript:alert(1)", null],
+    ["missing", undefined, null],
+  ])("reads the picture when it is %s", (_, image, expected) => {
+    const [found] = listingsFromPage(page(product(offer(20), { image })), URL_, AT);
+    expect(found?.image_url).toBe(expected);
+  });
+
   it("looks inside @graph, and survives a broken block", () => {
     const html = `<script type="application/ld+json">{oops</script>${page({ "@graph": [product(offer(20))] })}`;
     expect(read(html)).toEqual([["Cast iron pot", 2000]]);

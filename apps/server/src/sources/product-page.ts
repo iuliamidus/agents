@@ -52,6 +52,13 @@ function availabilityOf(value: unknown): Availability {
   return "out_of_stock"; // unstated counts as unavailable: we won't promise it
 }
 
+// Published as a link, an ImageObject, or a list of either.
+function pictureOf(product: Node, pageUrl: string): string | null {
+  const [first] = asList(product.image);
+  const url = isNode(first) ? text(first.url ?? first.contentUrl) : text(first);
+  return url && URL.canParse(url, pageUrl) ? new URL(url, pageUrl).href : null;
+}
+
 interface Offer {
   minor: number;
   currency: string;
@@ -147,6 +154,7 @@ export function listingsFromPage(html: string, pageUrl: string, fetchedAt: strin
         availability: offer.availability,
         product_url: pageUrl,
         checkout_url: null,
+        image_url: pictureOf(product, pageUrl),
         fetched_at: fetchedAt,
       });
       return listing ? [listing] : [];

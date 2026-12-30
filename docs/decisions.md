@@ -277,3 +277,4 @@ Decided and documented; not built yet. This is W3b.
 - **Wrong tries count per run, not per question.** Otherwise a refresh would allow endless guessing; the first version did, and a test caught it.
 - **The servers listen on this computer only, and act only for our own pages.** Before this, anyone on the same network, or possibly a website open in the browser, could have started a paid run.
 - **Steps still write to shared state,** changing the plan of 2026-12-29: rebuilding from the log didn't need them to return results.
+- **A person is shown the shop's own picture and link,** in the question and at the end. Asked for after the first real question (`run_aab7d82f`), which a name alone made hard to judge; it timed out, and nothing was bought. No agent sees the picture. The browser loads it straight from the shop's server.

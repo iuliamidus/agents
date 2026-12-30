@@ -148,6 +148,10 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+/* While the clock runs, the whole question should be in view. */
+.panel.question {
+  max-height: calc(100dvh - 88px);
+}
 .sentence::first-letter {
   text-transform: uppercase;
 }

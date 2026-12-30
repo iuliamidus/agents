@@ -9,7 +9,7 @@ export type Listing = z.infer<typeof Listing>;
 const TITLE_MAX = 200;
 
 // Build a listing from third-party data, or null if it is not usable. A bad link
-// costs the link; a bad price or name costs the listing.
+// or picture costs only itself; a bad price or name costs the listing.
 export function toListing(raw: Listing): Listing | null {
   const link = (url: string | null) =>
     Listing.shape.product_url.safeParse(url).success ? url : null;
@@ -19,6 +19,7 @@ export function toListing(raw: Listing): Listing | null {
     description: raw.description.trim().slice(0, QUOTE_DESCRIPTION_MAX),
     product_url: link(raw.product_url),
     checkout_url: link(raw.checkout_url),
+    image_url: link(raw.image_url),
   });
   if (!parsed.success || parsed.data.title === "" || parsed.data.price.amount_minor <= 0) {
     return null;
