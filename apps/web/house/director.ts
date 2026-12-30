@@ -269,6 +269,8 @@ const FILED_BY: Record<Event["actor"], DollName> = {
   concierge: "concierge",
 };
 
+/** Any faster and the speech bubbles can't be read. */
+const MOST_HURRIED = 2.4;
 const FRAME = 0.05;
 const TOO_LONG = 20_000; // frames; a scene that never ends must not hang the page
 
@@ -286,6 +288,15 @@ export class Director {
   get done(): boolean {
     const last = this.script[this.played - 1];
     return last?.type === "run.completed" || last?.type === "run.blocked";
+  }
+
+  /**
+   * How fast to play to keep up with a live run: 1 when level with it, faster the
+   * more scenes are waiting. At a fixed pace the house ended 35 seconds late.
+   */
+  get pace(): number {
+    const waiting = this.script.length - this.filed;
+    return Math.min(MOST_HURRIED, 1 + Math.max(0, waiting - 1) * 0.6);
   }
 
   /** How many cards are in the archive: every event whose scene has begun. */

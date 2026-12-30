@@ -352,3 +352,16 @@ it("shows each rule's own verdict on the light board", () => {
   show.director.seek(RUNS["handed over"].length);
   expect(show.stage.view.lights).toEqual(["pass", "pass", "pass", "warn", "pass", "pass", "pass"]);
 });
+
+it("hurries when a live run gets ahead, but never past reading speed", () => {
+  const { director } = play([]);
+  const [event] = RUNS.bought;
+  const paceWith = (waiting: number) => {
+    director.script = Array(waiting).fill(event);
+    return director.pace;
+  };
+  expect([0, 1].map(paceWith)).toEqual([1, 1]);
+  expect(paceWith(3)).toBeGreaterThan(1);
+  expect(paceWith(3)).toBeLessThan(paceWith(4));
+  expect(paceWith(500)).toBe(2.4);
+});

@@ -194,9 +194,14 @@ function useShow(events: readonly Event[], opened: boolean) {
   const [fast, setFast] = useState(false);
   const controls = useRef({ playing, fast, opened });
   controls.current = { playing, fast, opened };
+  // Only a run that is happening now has anything to keep up with. One that had
+  // already finished when the page opened is a replay, and plays at its own pace.
+  const live = useRef<boolean | null>(null);
 
   useEffect(() => {
     show.director.script = events;
+    const last = events.at(-1);
+    if (last) live.current ??= last.type !== "run.completed" && last.type !== "run.blocked";
   }, [events, show]);
 
   useEffect(() => {
@@ -270,10 +275,11 @@ function useShow(events: readonly Event[], opened: boolean) {
       last = now;
       const { playing, fast, opened } = controls.current;
       if (playing && opened) {
-        if (!calm.matches) director.tick(dt * (fast ? 2.5 : 1));
+        const speed = fast ? 2.5 : live.current ? director.pace : 1;
+        if (!calm.matches) director.tick(dt * speed);
         else {
           // Reduced motion: cut from one finished scene to the next.
-          hold -= dt * (fast ? 2.5 : 1);
+          hold -= dt * speed;
           if (hold <= 0 && director.played < director.script.length) {
             director.cut();
             hold = stage.lastLine ? 3.2 : 0.5;
@@ -286,7 +292,7 @@ function useShow(events: readonly Event[], opened: boolean) {
     return () => cancelAnimationFrame(frame);
   }, [show]);
 
-  return { root, show, playing, setPlaying, fast, setFast };
+  return { root, show, playing, setPlaying, fast, setFast, live };
 }
 
 type Panel = { kind: "doll"; name: DollName } | { kind: "record" } | { kind: "ending" } | null;
@@ -297,7 +303,7 @@ export function House({
   header,
 }: { events: Event[]; connected: boolean; header: ReactNode }) {
   const [opened, setOpened] = useState(false);
-  const { root, show, playing, setPlaying, fast, setFast } = useShow(events, opened);
+  const { root, show, playing, setPlaying, fast, setFast, live } = useShow(events, opened);
   const { stage, director } = show;
   const view = stage.view;
   const [panel, setPanel] = useState<Panel>(null);
@@ -365,6 +371,8 @@ export function House({
   }
   function seek(to: number) {
     director.seek(to);
+    // Going back is asking to watch, so it no longer hurries.
+    if (to < director.script.length) live.current = false;
     if (to < events.length) setPanel((p) => (p?.kind === "ending" ? null : p));
   }
 
@@ -377,6 +385,8 @@ export function House({
     : done
       ? "The end. Pick up a doll, switch off a lamp, or drag the timeline back."
       : (stage.lastLine ?? (latest ? summarize(latest) : "The house is opening."));
+  const last = events.at(-1);
+  const over = last?.type === "run.completed" || last?.type === "run.blocked";
   const thinking = opened && !done && !asked && director.filed >= events.length && !view.say;
 
   return (
@@ -654,6 +664,11 @@ export function House({
           >
             {done ? "Play again" : playing ? "Pause" : "Play"}
           </button>
+          {over && !done && (
+            <button type="button" onClick={() => seek(events.length)}>
+              Skip to the end
+            </button>
+          )}
           <button type="button" aria-pressed={fast} onClick={() => setFast(!fast)}>
             Fast
           </button>

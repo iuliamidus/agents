@@ -289,3 +289,10 @@ Decided and documented; not built yet. This is W3b.
 - **The card names the size when the title doesn't.** The £23.00 pot approved in `run_f21718e3` was the 1-cup size. The catalogue left that out; the shop itself says it.
 - **Checked live, with no model:** 12 items at 12 shops, all in the shopper's country; 11 prices confirmed, 1 refused by robots.txt.
 - **Still to do before deploying:** Shopify asks hosted agents to sign their requests (Web Bot Auth), and we still use its example agent profile.
+
+### Speed (2026-12-30)
+
+- **Two things were slow, and the bigger one was the dolls.** From the times in past runs: the Analyst took 17–41 seconds, everything else before the Guardian about 8–13. But the house plays one scene per event, and finished about 35 seconds after the run itself did (`run_3085d81f`: done at 39s, shown at 74s).
+- **A live run hurries when it falls behind,** up to 2.4 times normal pace, and slows down again once level. Replays keep their own pace. When the run is over but the dolls aren't, there is a "Skip to the end" button.
+- **The Analyst thinks at medium effort instead of high, and writes one sentence per rejected item.** Reading the brief went from high to low. Models are unchanged.
+- **Not measured yet:** no new run was made, so neither the time saved nor the quality of the shorter reasons has been checked. Read `analyst.decided` in the next run before relying on it. If the reasons got worse, put `EFFORT.analyst` back to high first.

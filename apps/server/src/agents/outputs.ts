@@ -53,7 +53,7 @@ export const AnalystOutput = z.object({
   rationale: z
     .string()
     .describe(
-      "Why this item, referring to the specific need it meets — or, when declining, what every candidate lacks",
+      "Why this item, referring to the specific need it meets — or, when declining, what every candidate lacks. Two or three sentences, plus one for any caveat",
     ),
   criteria: z
     .array(z.object({ name: z.string(), weight: z.number() }))
@@ -63,7 +63,12 @@ export const AnalystOutput = z.object({
       z.object({
         product_id: z.string(),
         score: z.number().nullable(),
-        reason: z.string().describe("The actual reason, not 'not the best fit'"),
+        // Length is time: everything written here is waited for.
+        reason: z
+          .string()
+          .describe(
+            "The deciding reason in one sentence of at most 20 words, not 'not the best fit'",
+          ),
       }),
     )
     .describe("Every serious candidate not chosen, each with a real reason"),

@@ -30,9 +30,12 @@ export const MODELS = {
 
 export type Role = keyof typeof MODELS;
 
-// How hard each role thinks, for models that take the setting. Scout's work is
-// many small steps, where a high setting costs time and buys little.
-const EFFORT = { scout: "low", analyst: "high", treasurer: "high", intent: "high" } as const;
+// How hard each role thinks, for models that take the setting. It is most of what
+// a person waits for. Scout's work is many small steps, and reading a brief is one
+// short one, so a high setting costs time there and buys little. The Analyst
+// compares about eight listings, which medium should be enough for: until
+// 2026-12-30 it was high, and took 17 to 41 seconds of a run.
+const EFFORT = { scout: "low", analyst: "medium", treasurer: "high", intent: "low" } as const;
 
 // Claude 5-family models take adaptive thinking and `output_config.effort`.
 // Haiku 4.5 predates both: it rejects `effort` outright and uses the older
