@@ -17,7 +17,7 @@ const context = (): AgentContext => ({
   state: {
     runId: "r1",
     brief: "a jumper",
-  shopper: null,
+    shopper: null,
     intent: null,
     candidates: [quote],
     chosen: quote,
