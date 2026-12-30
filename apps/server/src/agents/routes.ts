@@ -131,7 +131,7 @@ export function createRunRoutes(
     const statusOf = () => db.select().from(runs).where(eq(runs.id, id)).get()?.status;
     if (!statusOf()) return c.json({ error: "not found" }, 404);
 
-    return streamSSE(c, async (stream) => {
+    const res = streamSSE(c, async (stream) => {
       let seen = -1;
       while (!stream.aborted) {
         // Status before events. The other way round, a run that finished between
@@ -146,6 +146,10 @@ export function createRunRoutes(
         await stream.sleep(250);
       }
     });
+    // `no-transform` stops proxies compressing the stream. A compressor waits for
+    // enough data to be worth sending, so a live run would arrive in late bursts.
+    res.headers.set("cache-control", "no-cache, no-transform");
+    return res;
   });
 
   return app;

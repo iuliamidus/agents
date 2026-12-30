@@ -53,6 +53,8 @@ describe("the event stream", () => {
     for (let i = 0; i < 20; i++) await emitter.emit(blocked(`${i}`));
 
     const res = await createApp({ db }).request("/runs/r1/events");
+    // Otherwise the web app's proxy compresses the stream and holds events back.
+    expect(res.headers.get("cache-control")).toContain("no-transform");
     const reader = (res.body as ReadableStream<Uint8Array>).getReader();
     const decoder = new TextDecoder();
     let body = "";
