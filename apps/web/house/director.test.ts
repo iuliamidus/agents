@@ -68,6 +68,7 @@ const opening = (finds: number): Draft[] => [
       currency: "GBP",
       mode: "human",
       shopper: null,
+      exercise: null,
     },
   },
   {

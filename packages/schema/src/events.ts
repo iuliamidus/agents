@@ -14,6 +14,7 @@ import {
 } from "./primitives";
 import {
   Availability,
+  Exercise,
   FreshPrice,
   HttpsUrl,
   Quote,
@@ -60,6 +61,9 @@ const RunCreated = defineEvent("run.created", "system", {
   // Kept because it changes what gets chosen: without it, nobody could tell later
   // why a size was insisted on. Null when none was given, and before 2026-12-30.
   shopper: Shopper.nullable().default(null),
+  // Null for a real request. A staged one says so on its first line, so nobody can
+  // mistake it for real shopping later.
+  exercise: Exercise.nullable().default(null),
 });
 
 const BriefParsed = defineEvent("brief.parsed", "system", {

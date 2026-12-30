@@ -45,6 +45,7 @@ const samples: Record<string, unknown> = {
       currency: "GBP",
       mode: "human",
       shopper: null,
+      exercise: null,
     },
   },
   "brief.parsed": {
@@ -317,6 +318,17 @@ describe("validateEvent", () => {
     expect(read({ shopper })).toEqual(shopper);
     expect(read({ shopper: undefined })).toBeNull();
     expect(read({ shopper: { ...shopper, size: "" } })).toBe(false);
+  });
+
+  it("says when a run was staged, and which listing was the trick", () => {
+    const exercise = {
+      id: "trick_shop",
+      agents: "fooled",
+      planted_url: "https://bargains.example/moka",
+    };
+    expect(validateEvent(withPayload("run.created", { exercise })).ok).toBe(true);
+    const unnamed = { ...exercise, agents: undefined };
+    expect(validateEvent(withPayload("run.created", { exercise: unnamed })).ok).toBe(false);
   });
 
   it("records region and currency on run.created even with no budget in the brief", () => {

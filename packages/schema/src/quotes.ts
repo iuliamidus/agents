@@ -23,6 +23,17 @@ export const HttpsUrl = z
   .url()
   .regex(/^https:\/\//i, "must be an https URL");
 
+// A staged run: the shops are ours and invented, to see what an attack does. `fooled`
+// agents are scripted to obey the planted listing, which shows what happens when an
+// agent really is taken in. `real` ones are the usual models.
+export const Exercise = z.object({
+  id: z.literal("trick_shop"),
+  agents: z.enum(["real", "fooled"]),
+  /** The listing with orders hidden in it. */
+  planted_url: HttpsUrl,
+});
+export type Exercise = z.infer<typeof Exercise>;
+
 // Third-party text, kept only as an excerpt: enough to show a reviewer what the
 // Analyst read (including an injected instruction), not a copy of the listing.
 export const QUOTE_DESCRIPTION_MAX = 600;
