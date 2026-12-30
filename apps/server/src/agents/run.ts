@@ -11,6 +11,7 @@ import {
   REGIONS,
   type Region,
   type RunMode,
+  type Shopper,
 } from "@openhouse/schema";
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
@@ -54,6 +55,7 @@ export interface RunOptions extends RunDeps {
   region: Region;
   /** `human` ends at the shop's own link. `sandbox` ends in a Stripe test payment. */
   mode: RunMode;
+  shopper?: Shopper | null;
   /** Supplied by the caller so it can return the id before the run finishes. */
   runId?: string;
 }
@@ -65,7 +67,7 @@ export interface RunResult {
 }
 
 export async function startRun(options: RunOptions): Promise<RunResult> {
-  const { db, llm, brief, region, mode, sources } = options;
+  const { db, llm, brief, region, mode, sources, shopper = null } = options;
   const runId = options.runId ?? `run_${crypto.randomUUID()}`;
   const currency = REGIONS[region].currency;
   const now = new Date().toISOString();
@@ -81,7 +83,7 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
     })
     .run();
 
-  const run = prepare(options, newState(runId, brief), region, mode);
+  const run = prepare(options, newState(runId, brief, shopper), region, mode);
   const { ctx } = run;
   const { state } = ctx;
 
@@ -89,7 +91,7 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
     await ctx.emit({
       actor: "system",
       type: "run.created",
-      payload: { brief_text: brief, region, currency, mode },
+      payload: { brief_text: brief, region, currency, mode, shopper },
     });
 
     await step("parse-intent", () => parseIntent(ctx, llm, region));

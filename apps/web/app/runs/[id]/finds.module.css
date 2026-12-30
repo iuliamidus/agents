@@ -1,0 +1,54 @@
+.finds {
+  margin-top: 18px;
+  border-top: 1px solid rgb(35 48 58 / 0.18);
+  color: #23303a;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.finds summary {
+  min-height: 44px;
+  padding-top: 11px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.finds > p {
+  color: #546570;
+  font-size: 13px;
+}
+.finds ol li {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 14px 0;
+  border: 0;
+}
+.finds ol li + li {
+  border-top: 1px solid rgb(35 48 58 / 0.14);
+}
+.finds :is(a, b) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-weight: 600;
+}
+.finds a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.thumb {
+  width: 60px;
+  height: 60px;
+  background: #fff;
+}
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.price {
+  margin: 2px 0;
+  font-weight: 700;
+}

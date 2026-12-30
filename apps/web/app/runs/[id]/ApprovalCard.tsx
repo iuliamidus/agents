@@ -3,6 +3,7 @@
 import { money } from "@/lib/events";
 import type { Event } from "@openhouse/schema";
 import { useEffect, useId, useState } from "react";
+import { OtherFinds } from "./OtherFinds";
 import { ProductCard } from "./ProductCard";
 import styles from "./approval.module.css";
 
@@ -125,6 +126,7 @@ export function ApprovalCard({ asked, events }: { asked: Asked; events: readonly
           : "This is a practice purchase. No real money moves."}{" "}
         If the price has gone up when you say yes, we stop.
       </p>
+      <OtherFinds events={events} open={false} />
     </section>
   );
 }

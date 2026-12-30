@@ -1,4 +1,4 @@
-import type { Event } from "@openhouse/schema";
+import type { Event, Quote, RejectedCandidate, Shopper } from "@openhouse/schema";
 
 // How events read in English. Shared by the plain log and the dollhouse, so the
 // two can't describe the same event differently.
@@ -8,12 +8,48 @@ export function money(m: { amount_minor: number; currency: string }): string {
   return `${symbol}${(m.amount_minor / 100).toFixed(2)}`;
 }
 
+/** Saved preferences in a few words: "for women, size UK 12, no polyester". */
+export function describeShopper(s: Shopper | null): string {
+  if (!s) return "";
+  return [s.shopping_for && `for ${s.shopping_for}`, s.size && `size ${s.size}`, s.notes]
+    .filter(Boolean)
+    .join(", ");
+}
+
+export type Find = RejectedCandidate & { quote: Quote | undefined };
+
+/**
+ * The finds the Analyst passed over, best first. Its scores decide the order and
+ * nothing else: a runner-up can score above the choice, which weighs more than one
+ * number. One it never scored goes last.
+ */
+export function otherFinds(events: readonly Event[], most: number): Find[] {
+  const verdict = events.find((e) => e.type === "analyst.decided" || e.type === "analyst.declined");
+  if (!verdict) return [];
+  const passed =
+    verdict.type === "analyst.decided"
+      ? verdict.payload.alternatives_rejected
+      : verdict.payload.candidates_rejected;
+  const quotes = new Map(
+    events.flatMap((e) =>
+      e.type === "scout.candidate_added" ? [[e.payload.quote.quote_id, e.payload.quote]] : [],
+    ),
+  );
+  return [...passed]
+    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
+    .slice(0, most)
+    .map((p) => ({ ...p, quote: quotes.get(p.quote_id) }));
+}
+
 // One line per event. Exhaustive over the union, so adding an event type to the
 // schema surfaces here as a type error rather than a silently blank row.
 export function summarize(event: Event): string {
   switch (event.type) {
-    case "run.created":
-      return `“${event.payload.brief_text}” · ${event.payload.region.toUpperCase()} · ${event.payload.currency} · ${event.payload.mode}`;
+    case "run.created": {
+      const { brief_text, region, currency, mode, shopper } = event.payload;
+      const about = describeShopper(shopper);
+      return `“${brief_text}” · ${region.toUpperCase()} · ${currency} · ${mode}${about && ` · ${about}`}`;
+    }
     case "brief.parsed": {
       const i = event.payload.intent;
       return `item: ${i.item}${i.budget ? ` · budget ${money(i.budget)}` : " · no budget stated"}`;

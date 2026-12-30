@@ -62,7 +62,13 @@ const opening = (finds: number): Draft[] => [
   {
     type: "run.created",
     actor: "system",
-    payload: { brief_text: "a teapot under £30", region: "uk", currency: "GBP", mode: "human" },
+    payload: {
+      brief_text: "a teapot under £30",
+      region: "uk",
+      currency: "GBP",
+      mode: "human",
+      shopper: null,
+    },
   },
   {
     type: "brief.parsed",

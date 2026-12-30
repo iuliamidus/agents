@@ -2,6 +2,7 @@
 
 import { ApprovalCard, openQuestion } from "@/app/runs/[id]/ApprovalCard";
 import { DecisionCard, HandoffCard } from "@/app/runs/[id]/EventLog";
+import { OtherFinds } from "@/app/runs/[id]/OtherFinds";
 import { ProductCard } from "@/app/runs/[id]/ProductCard";
 import { money, summarize } from "@/lib/events";
 import type { Event, RuleVerdict } from "@openhouse/schema";
@@ -801,6 +802,7 @@ function Ending({ events }: { events: Event[] }) {
         ) : (
           <p className={styles.sentence}>{last.payload.reason}</p>
         )}
+        <OtherFinds events={events} open />
       </>
     );
   }
@@ -815,6 +817,7 @@ function Ending({ events }: { events: Event[] }) {
       ) : (
         <p>This was a practice purchase. No real money moved.</p>
       )}
+      <OtherFinds events={events} open />
     </>
   );
 }

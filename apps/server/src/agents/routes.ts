@@ -4,7 +4,7 @@
 // the two-renderer rule from docs/architecture.md applies to this boundary too.
 // Nothing is streamed that is not also persisted.
 
-import { Region, RunMode } from "@openhouse/schema";
+import { Region, RunMode, Shopper } from "@openhouse/schema";
 import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
@@ -24,6 +24,7 @@ const CreateRunRequest = z.object({
   region: Region.default("uk"),
   // The default is the ending where nothing is paid.
   mode: RunMode.default("human"),
+  shopper: Shopper.nullable().default(null),
 });
 
 export function createRunRoutes(
@@ -59,13 +60,13 @@ export function createRunRoutes(
     if (!parsed.success) {
       return c.json({ error: "invalid request", detail: parsed.error.message }, 400);
     }
-    const { brief, region, mode } = parsed.data;
+    const { brief, region, mode, shopper } = parsed.data;
 
     // The id is minted here so the response can carry it immediately: a run
     // takes tens of seconds, and the client watches the event stream rather
     // than holding a request open for the duration.
     const runId = `run_${crypto.randomUUID()}`;
-    void startRun({ ...deps, brief, region, mode, runId }).catch((err) => {
+    void startRun({ ...deps, brief, region, mode, shopper, runId }).catch((err) => {
       // startRun records its own failures as run.blocked events; this only
       // catches a failure to even start one, which must not become an
       // unhandled rejection that takes the process down.

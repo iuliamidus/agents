@@ -1,11 +1,13 @@
 "use client";
 
+import { describeShopper } from "@/lib/events";
 import { REGIONS, type Region, type RunMode } from "@openhouse/schema";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Backdrop } from "./Backdrop";
 import { Front, centreOnDoor } from "./Front";
+import { Preferences, toShopper, useSavedPreferences } from "./Preferences";
 import styles from "./house.module.css";
 
 // The home page: the same house in the same place as on a run's page, with the
@@ -34,6 +36,10 @@ export function FrontDoor() {
   const [region, setRegion] = useState<Region>("uk");
   const [mode, setMode] = useState<RunMode>("human");
   const [post, setPost] = useState<Post>({ state: "writing" });
+  const [saved, setSaved] = useSavedPreferences();
+  const [editing, setEditing] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const shopper = toShopper(saved);
   const posting = post.state === "posting";
   // State only changes on the next render, too late to stop a double click, and
   // every request sent is a run that costs money.
@@ -46,6 +52,7 @@ export function FrontDoor() {
     if (sent.current) return;
     sent.current = true;
     setPost({ state: "posting" });
+    setEditing(false);
     centreOnDoor(scroller.current);
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const landed = new Promise((done) => setTimeout(done, calm ? 0 : FLIGHT_MS));
@@ -57,7 +64,7 @@ export function FrontDoor() {
       const res = await fetch("/api/runs", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ brief, region, mode }),
+        body: JSON.stringify({ brief, region, mode, shopper }),
       });
       // When the server is down, the proxy answers with plain text rather than JSON.
       const body = await res.json().catch(() => null);
@@ -102,6 +109,17 @@ export function FrontDoor() {
         </Link>
       </nav>
 
+      {editing && (
+        <Preferences
+          draft={saved}
+          onChange={setSaved}
+          onClose={() => {
+            setEditing(false);
+            opener.current?.focus();
+          }}
+        />
+      )}
+
       <form onSubmit={send} className={styles.request}>
         <label>
           What should we look for?
@@ -116,6 +134,22 @@ export function FrontDoor() {
             readOnly={posting}
           />
         </label>
+        <div className={styles.field}>
+          <span id="preferences-label">Your preferences</span>
+          <button
+            ref={opener}
+            id="preferences-value"
+            type="button"
+            className={styles.opener}
+            aria-labelledby="preferences-label preferences-value"
+            aria-expanded={editing}
+            aria-controls="preferences"
+            disabled={posting}
+            onClick={() => setEditing(!editing)}
+          >
+            {describeShopper(shopper) || "None saved"}
+          </button>
+        </div>
         {/* Chosen up front, as in any shop: it fixes the currency for the whole
             run, and nothing anywhere converts. */}
         <label>

@@ -147,7 +147,7 @@ with events written alongside, rather than being rebuilt from them (rule 2):
 
 | Step | Reads | Hands on |
 |---|---|---|
-| Intent | the brief | item, constraints, preferences, budget |
+| Intent | the brief, and any saved preferences | item, constraints, preferences, budget |
 | Scout | the intent; live sources | nominated quotes |
 | Analyst | the intent; the quotes | one `quote_id`, or a decline |
 | Treasurer | the chosen quote | a checkout request: `quote_id` + quantity |
@@ -215,7 +215,7 @@ is validated against `packages/schema` before it reaches the stream, the DB, or
 either renderer. Items marked **new** or **changed** came with W3b's
 schema.
 
-1. `run.created` (system) — the brief, region and currency. **Changed:** plus `mode` (`human` or `sandbox`).
+1. `run.created` (system) — the brief, region and currency. **Changed:** plus `mode` (`human` or `sandbox`), and `shopper`: saved preferences, or null.
 2. `brief.parsed` (system) — free text → structured `Intent`.
 3. `scout.source_queried` (scout) — one per live search or page read, with the real source type and result count.
 4. `scout.candidate_added` (scout) — one per nominated candidate. **Changed:** carries the full `Quote`.

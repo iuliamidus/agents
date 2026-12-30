@@ -14,7 +14,7 @@
 //   treasurer model      tool use is the surface W7's injection demo needs
 
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Event, Intent, Quote } from "@openhouse/schema";
+import type { Event, Intent, Quote, Shopper } from "@openhouse/schema";
 import { REGIONS, type Region, type RunMode } from "@openhouse/schema";
 import { z } from "zod/v4";
 import { getPrompt } from "../prompts/index.js";
@@ -24,6 +24,27 @@ import type { LlmClient, LlmRequest } from "./llm.js";
 import { AnalystOutput, IntentOutput } from "./outputs.js";
 import { SCOUT_LIMITS, type ScoutSearch, newSearch, scoutTools } from "./tools/scout.js";
 import type { AgentContext, Tool } from "./types.js";
+
+// ── Saved preferences ───────────────────────────────────────────────────────
+
+/**
+ * What the shopper saved about themselves, as words for the agents. Which of it
+ * matters is judgment (a size means nothing to a moka pot), so the model decides.
+ * Undefined when they saved nothing, which leaves the request exactly as typed.
+ */
+export function savedPreferences(shopper: Shopper | null): string | undefined {
+  if (!shopper) return undefined;
+  const lines = [
+    shopper.shopping_for && `Shopping for: ${shopper.shopping_for}`,
+    shopper.size && `Size: ${shopper.size}`,
+    shopper.notes && `Likes and dislikes: ${shopper.notes}`,
+  ].filter(Boolean);
+  if (lines.length === 0) return undefined;
+  return [
+    "The shopper's saved preferences. They cover everything this person buys, so ignore any that make no difference to this item. Where one does matter, as with clothes and shoes, who it is for and the size are hard requirements, and likes and dislikes are preferences. If the request itself says otherwise, the request wins.",
+    ...lines,
+  ].join("\n");
+}
 
 // ── Intent ──────────────────────────────────────────────────────────────────
 
@@ -35,12 +56,15 @@ export async function parseIntent(
   const currency = REGIONS[region].currency;
   const prompt = await getPrompt("intent", { region: REGIONS[region].label, currency });
 
+  const { brief, shopper } = ctx.state;
+  const saved = savedPreferences(shopper);
+
   const out = await llm.parse({
     role: "intent",
     system: prompt.text,
     prompt,
     schema: IntentOutput,
-    messages: [{ role: "user", content: ctx.state.brief }],
+    messages: [{ role: "user", content: saved ? `${brief}\n\n${saved}` : brief }],
   });
 
   const intent: Intent = {
@@ -79,7 +103,14 @@ export async function runScout(
 
   const prompt = await getPrompt("scout", { region: REGIONS[region].label, currency });
   const messages: LlmRequest["messages"] = [
-    { role: "user", content: JSON.stringify({ brief: ctx.state.brief, intent }) },
+    {
+      role: "user",
+      content: JSON.stringify({
+        brief: ctx.state.brief,
+        saved_preferences: savedPreferences(ctx.state.shopper),
+        intent,
+      }),
+    },
   ];
 
   // Fixed for the whole run. Claude's thinking is tied to the exact tools it was
@@ -191,6 +222,7 @@ export async function runAnalyst(
         role: "user",
         content: JSON.stringify({
           brief: ctx.state.brief,
+          saved_preferences: savedPreferences(ctx.state.shopper),
           intent,
           candidates: candidates.map(forModel),
         }),

@@ -303,3 +303,13 @@ Decided and documented; not built yet. This is W3b.
 - **Still SVG, still no new dependency.** "More realistic" comes from one light direction (the sun, low on the left), contact shadows, sheen on vinyl and cloth, and views of the sea. It is an illustration, not a photograph. Photographic dolls would need generated pictures or 3D, and 3D libraries are banned.
 - **The rooms, the scenes and the events they need did not change.** Only the drawing, and how the dolls hold and pass things.
 - **Everything that stands still is its own layer,** painted once instead of every frame. Measured in Chrome at twice normal resolution, on the same drawing: about 56 ms of paint and raster work per second, against 121 as one drawing. Both ran at 60 frames a second on this Mac, so the gain is for slower machines and batteries.
+
+### The next best finds, and saved preferences (2026-12-30)
+
+- **The ending shows the choice and up to four more,** with picture, price, shop link and the Analyst's reason for passing each one over. A run that chose nothing shows its five closest. Nothing new is asked of a model: `analyst.decided` always held this, so it works on old runs too.
+- **Ordered by the Analyst's scores, which are not shown.** A runner-up sometimes scores above the choice, so the numbers would look like a mistake. The reason says more.
+- **They are links, not buttons to buy.** Only the choice was checked with the shop and by the Guardian, and the list says so. Choosing another one inside the app would have to go back through the Guardian first.
+- **Preferences are who it is for, a size, and likes and dislikes in the shopper's own words.** All optional. They are remembered in the browser, not on the server, and go on `run.created`, because they change what gets chosen.
+- **The model decides whether a preference matters,** since a size means nothing to a moka pot. Code would need a list of which goods come in sizes. The request itself always wins.
+- **They travel in the message, not in the prompts,** so the prompts in Langfuse are unchanged, and a request without preferences reads exactly as before.
+- **Not measured yet:** how well the agents follow them. No paid run has used them.

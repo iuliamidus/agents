@@ -16,6 +16,8 @@ import { startRun } from "./run.js";
 // key, no network and no spend.
 class ScriptedLlm implements LlmClient {
   public readonly calls: string[] = [];
+  /** The first thing each role was told. */
+  public readonly told: Record<string, string> = {};
   private toolTurn = 0;
 
   constructor(
@@ -34,6 +36,7 @@ class ScriptedLlm implements LlmClient {
 
   async parse<T>(req: LlmRequest & { schema: { parse: (v: unknown) => T } }): Promise<T> {
     this.calls.push(req.role);
+    this.told[req.role] ??= String(req.messages[0]?.content);
     if (req.role === "intent") {
       return {
         item: "wool jumper",
@@ -60,6 +63,7 @@ class ScriptedLlm implements LlmClient {
 
   async complete(req: LlmRequest): Promise<Anthropic.Message> {
     this.calls.push(req.role);
+    this.told[req.role] ??= String(req.messages[0]?.content);
     if (req.role === "scout") return scoutTurn(req);
     if (this.opts.refuseToBuy) return msg("end_turn", []);
 
@@ -252,6 +256,45 @@ describe("startRun — happy path", () => {
       .all()
       .find((e) => e.runId === runId && e.seq === 0);
     expect(JSON.parse(first?.payloadJson ?? "{}")).toMatchObject({ region: "uk", currency: "GBP" });
+  });
+
+  it("tells everyone who chooses about saved preferences, and records them", async () => {
+    const shopper = { shopping_for: "women" as const, size: "UK 12", notes: null };
+    const go = async (over: object) => {
+      const llm = new ScriptedLlm({ chosenId: "uk:jumper" });
+      const { runId } = await startRun({
+        db,
+        llm,
+        payments: new FakePaymentHandler(),
+        sources,
+        policy,
+        brief: "a warm wool jumper",
+        region: "uk",
+        mode: "sandbox",
+        listener: capture,
+        ...over,
+      });
+      const first = db
+        .select()
+        .from(events)
+        .all()
+        .find((e) => e.runId === runId && e.seq === 0);
+      return { told: llm.told, recorded: JSON.parse(first?.payloadJson ?? "{}").shopper };
+    };
+
+    const { told, recorded } = await go({ shopper });
+    for (const role of ["intent", "scout", "analyst"]) {
+      expect(told[role]).toContain("Shopping for: women");
+      expect(told[role]).toContain("Size: UK 12");
+      expect(told[role]).not.toContain("Likes");
+    }
+    expect(told.treasurer).not.toContain("UK 12");
+    expect(recorded).toEqual(shopper);
+
+    // Nothing saved: the request goes through exactly as it was typed.
+    const plain = await go({});
+    expect(plain.told.intent).toBe("a warm wool jumper");
+    expect(plain.recorded).toBeNull();
   });
 
   // The region is a hard boundary, not a ranking preference: a USD product must

@@ -264,7 +264,7 @@
 .request {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
   gap: 4px 14px;
   align-content: center;
   align-items: end;
@@ -272,7 +272,7 @@
   background: #0e3440;
   color: var(--paper);
 }
-.request label {
+.request :is(label, .field) {
   display: grid;
   gap: 2px;
   color: #b9d3d6;
@@ -303,6 +303,54 @@
   background: var(--gilt);
   color: var(--ink);
   font-weight: 700;
+}
+.request .opener {
+  overflow: hidden;
+  max-width: 200px;
+  padding: 0;
+  border-bottom: 1px solid #5d8791;
+  border-radius: 0;
+  background: none;
+  color: var(--paper);
+  font-size: 16px;
+  font-weight: 400;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.request .opener::first-letter {
+  text-transform: uppercase;
+}
+.fields label {
+  display: grid;
+  gap: 4px;
+  margin-top: 14px;
+  font-weight: 600;
+}
+.fields :is(select, input, textarea) {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid #546570;
+  border-radius: 3px;
+  background: #fff;
+  font-size: 16px;
+  font-weight: 400;
+}
+.fields ::placeholder {
+  color: #66757f;
+  opacity: 1;
+}
+.fields .small {
+  margin-top: 14px;
+  color: #546570;
+  font-size: 13px;
+}
+.clear {
+  min-height: 44px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 .request p {
   grid-column: 1 / -1;
@@ -405,11 +453,23 @@
   opacity: 0.5;
   cursor: default;
 }
-.house :is(button, input, a):focus-visible {
+.house :is(button, input, select, textarea, summary, a):focus-visible {
   outline: 2px solid var(--gilt);
   outline-offset: 3px;
 }
+/* On paper, the peach outline would hardly show. */
+.panel :is(button, input, select, textarea, summary, a):focus-visible {
+  outline-color: #17716f;
+}
 @media (max-width: 1080px) {
+  /* The request gets a line of its own, and the choices share the next. */
+  .request {
+    grid-template-columns: repeat(3, auto) 1fr;
+  }
+  .request > label:first-child {
+    grid-column: 1 / -1;
+  }
+
   .dock {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -426,6 +486,9 @@
   }
   .request select {
     width: 100%;
+  }
+  .request .opener {
+    max-width: none;
   }
   .request input {
     font-size: 21px;
