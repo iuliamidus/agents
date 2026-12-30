@@ -1,4 +1,12 @@
-import type { Event, Intent, Money, Quote, Rail, RejectedCandidate } from "@openhouse/schema";
+import type {
+  Approval,
+  Event,
+  Intent,
+  Money,
+  Quote,
+  Rail,
+  RejectedCandidate,
+} from "@openhouse/schema";
 import type { z } from "zod/v4";
 import type { Db } from "../db.js";
 import type { StoreCheck } from "./store-check.js";
@@ -47,7 +55,28 @@ export interface RunState {
   permit: { evaluation_id: string; quote_id: string; quantity: number; amount: Money } | null;
   /** Set when the run must end without buying. */
   stopped: Extract<Event, { type: "run.blocked" }>["payload"] | null;
+  /** Set when a person has been asked and the run must wait for them. */
+  waiting: boolean;
+  /** The yes a person gave, on a run that is carrying on after one. */
+  approval: Approval | null;
 }
+
+export const newState = (runId: string, brief: string): RunState => ({
+  runId,
+  brief,
+  intent: null,
+  candidates: [],
+  chosen: null,
+  reasons: null,
+  declineReason: null,
+  checkout: null,
+  storeCheck: null,
+  ending: null,
+  permit: null,
+  stopped: null,
+  waiting: false,
+  approval: null,
+});
 
 export interface Purchase {
   quoteId: string;

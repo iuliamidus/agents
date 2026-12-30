@@ -9,6 +9,7 @@ import { flushTracing, tracingEnabled } from "./observability/instrumentation.js
 import { serve } from "@hono/node-server";
 import { hostFrom, webOriginsFrom } from "./access.js";
 import { closeAbandonedRuns } from "./agents/abandoned.js";
+import { closeUnansweredRuns, passcodeFrom } from "./agents/answer.js";
 import { llmFromEnv } from "./agents/llm.js";
 import { createApp } from "./app.js";
 import { createDb } from "./db.js";
@@ -26,7 +27,15 @@ const payments = stripeHandlerFromEnv() ?? undefined;
 const llm = llmFromEnv();
 
 const db = createDb();
-const app = createApp({ db, payments, llm, webOrigins: webOriginsFrom(process.env) });
+// Null without a passcode: a run that needs a person then stops instead of asking.
+const approverPasscode = passcodeFrom(process.env);
+const app = createApp({
+  db,
+  payments,
+  llm,
+  approverPasscode,
+  webOrigins: webOriginsFrom(process.env),
+});
 
 // Now, and every minute after: a run that died just before a restart only counts
 // as abandoned once it has been silent for a while.
@@ -41,11 +50,16 @@ async function sweep(): Promise<void> {
 void sweep();
 setInterval(() => void sweep(), 60_000).unref();
 
+// More often, because someone may be watching the clock run out.
+setInterval(() => {
+  closeUnansweredRuns(db).catch((err) => console.error("could not check for old questions:", err));
+}, 5_000).unref();
+
 const port = Number(process.env.PORT ?? 3001);
 serve({ fetch: app.fetch, port, hostname: hostFrom(process.env) }, ({ port }) => {
   console.log(`server listening on http://localhost:${port}`);
   console.log(
-    `  payments: ${payments?.id ?? "fake"} · agents: ${llm ? "ready" : "disabled (no ANTHROPIC_API_KEY)"} · tracing: ${tracingEnabled ? "on" : "off"}`,
+    `  payments: ${payments?.id ?? "fake"} · agents: ${llm ? "ready" : "disabled (no ANTHROPIC_API_KEY)"} · approvals: ${approverPasscode ? "on" : "off (no APPROVER_PASSCODE)"} · tracing: ${tracingEnabled ? "on" : "off"}`,
   );
   // Warms the prompt cache and reports which version each prompt resolved to,
   // so a misconfigured project is visible at boot rather than mid-purchase.

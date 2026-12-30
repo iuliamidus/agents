@@ -27,6 +27,8 @@ const context = (): AgentContext => ({
     ending: null,
     permit: null,
     stopped: null,
+    waiting: false,
+    approval: null,
   },
   emit: async () => {},
 });

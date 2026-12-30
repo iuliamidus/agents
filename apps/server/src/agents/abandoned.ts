@@ -9,8 +9,8 @@ import { createEmitter } from "./emit.js";
 
 // Judged by silence, not by "the server has just started": another process, such
 // as the command line, may be part-way through a run. The longest quiet stretch
-// in a healthy run is one model call. Approvals (W7) will wait longer than this
-// on purpose, and need excluding here.
+// in a healthy run is one model call. A run waiting for a person isn't `running`,
+// so it is never one of these: `answer.ts` ends those.
 export const IDLE_MS = 15 * 60_000;
 
 export async function closeAbandonedRuns(db: Db, now = Date.now()): Promise<string[]> {

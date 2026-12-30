@@ -20,7 +20,7 @@ export const checkoutSessions = sqliteTable("checkout_sessions", {
 export const runs = sqliteTable("runs", {
   id: text("id").primaryKey(),
   brief: text("brief").notNull(),
-  status: text("status").notNull(), // running | completed | blocked | failed
+  status: text("status").notNull(), // running | waiting | completed | blocked | failed
   intentJson: text("intent_json"), // JSON string: Intent
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),

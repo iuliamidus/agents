@@ -4,17 +4,19 @@
 // the two-renderer rule from docs/architecture.md applies to this boundary too.
 // Nothing is streamed that is not also persisted.
 
-import { type Event, Region, RunMode, validateEvent } from "@openhouse/schema";
-import { and, desc, eq, gt } from "drizzle-orm";
+import { Region, RunMode } from "@openhouse/schema";
+import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Db } from "../db.js";
-import { events, runs } from "../db/schema.js";
+import { runs } from "../db/schema.js";
 import type { PaymentHandler } from "../payments/handler.js";
 import type { LiveSources } from "../sources/index.js";
+import { AnswerRequest, createAnswerer } from "./answer.js";
 import type { LlmClient } from "./llm.js";
-import { startRun } from "./run.js";
+import { loadEvents } from "./log.js";
+import { type RunDeps, startRun } from "./run.js";
 import type { TokenSource } from "./tokens.js";
 
 const CreateRunRequest = z.object({
@@ -24,54 +26,28 @@ const CreateRunRequest = z.object({
   mode: RunMode.default("human"),
 });
 
-// Read a run's persisted events in order. `seq` is the ordinal, so ordering never
-// depends on timestamps.
-//
-// A stored event that no longer validates means the schema moved under an old
-// run. It is skipped, because a partly readable trail beats an unreadable one,
-// but it is counted: a trail with a hole in it must not look complete.
-function loadEvents(
-  db: Db,
-  runId: string,
-  afterSeq = -1,
-): { events: Event[]; unreadable: number; lastSeq: number } {
-  let unreadable = 0;
-  const rows = db
-    .select()
-    .from(events)
-    .where(and(eq(events.runId, runId), gt(events.seq, afterSeq)))
-    .orderBy(events.seq)
-    .all();
-  const readable = rows.flatMap((row) => {
-    const result = validateEvent({
-      run_id: row.runId,
-      seq: row.seq,
-      ts: row.ts,
-      actor: row.actor,
-      type: row.type,
-      payload: JSON.parse(row.payloadJson),
-    });
-    if (result.ok) return [result.event];
-    unreadable++;
-    return [];
-  });
-  if (unreadable > 0) {
-    console.warn(`run ${runId}: ${unreadable} stored event(s) no longer match the schema`);
-  }
-  return { events: readable, unreadable, lastSeq: rows.at(-1)?.seq ?? afterSeq };
-}
-
 export function createRunRoutes(
   db: Db,
   llm: LlmClient | null,
   payments: PaymentHandler,
   tokens: TokenSource,
   sources: LiveSources,
+  approverPasscode: string | null,
 ): Hono {
   const app = new Hono();
+  const deps: RunDeps | null = llm && {
+    db,
+    llm,
+    payments,
+    tokens,
+    sources,
+    // Without a passcode a yes would prove nothing, so nobody is asked.
+    askPeople: approverPasscode !== null,
+  };
+  const answer = deps && approverPasscode ? createAnswerer(deps, approverPasscode) : null;
 
   app.post("/runs", async (c) => {
-    if (!llm) {
+    if (!deps) {
       // Unlike tracing, there is no meaningful degraded mode for an agent run.
       return c.json(
         { error: "ANTHROPIC_API_KEY is not configured; agent runs are unavailable" },
@@ -89,17 +65,7 @@ export function createRunRoutes(
     // takes tens of seconds, and the client watches the event stream rather
     // than holding a request open for the duration.
     const runId = `run_${crypto.randomUUID()}`;
-    void startRun({
-      db,
-      llm,
-      payments,
-      tokens,
-      brief,
-      region,
-      mode,
-      runId,
-      sources,
-    }).catch((err) => {
+    void startRun({ ...deps, brief, region, mode, runId }).catch((err) => {
       // startRun records its own failures as run.blocked events; this only
       // catches a failure to even start one, which must not become an
       // unhandled rejection that takes the process down.
@@ -107,6 +73,19 @@ export function createRunRoutes(
     });
 
     return c.json({ run_id: runId }, 202);
+  });
+
+  // A person's answer. The body holds a passcode, so nothing here may log or repeat it.
+  app.post("/runs/:id/approval", async (c) => {
+    if (!answer) {
+      return c.json({ error: "Approvals are off. Set APPROVER_PASSCODE to turn them on." }, 503);
+    }
+    const parsed = AnswerRequest.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid request" }, 400);
+    const id = c.req.param("id");
+    const { status, error, work } = await answer(id, parsed.data);
+    work?.catch((err) => console.error(`run ${id} failed to carry on:`, err));
+    return c.json(error ? { error } : { accepted: true }, status);
   });
 
   app.get("/runs", (c) => {
@@ -136,7 +115,7 @@ export function createRunRoutes(
       while (!stream.aborted) {
         // Status before events. The other way round, a run that finished between
         // the two reads would lose its last events.
-        const finished = statusOf() !== "running";
+        const finished = !["running", "waiting"].includes(statusOf() ?? "");
         const next = loadEvents(db, id, seen);
         for (const event of next.events) {
           await stream.writeSSE({ event: event.type, data: JSON.stringify(event) });

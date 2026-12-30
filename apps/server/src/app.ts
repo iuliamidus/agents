@@ -19,6 +19,8 @@ export interface AppDeps {
   sources?: LiveSources;
   // Defaults to the fake handler so local runs and tests work without secrets.
   payments?: PaymentHandler;
+  /** What a person types to approve a purchase. Null turns approvals off. */
+  approverPasscode?: string | null;
   /** Where our own pages are served from. Other sites may not start anything. */
   webOrigins?: string[];
 }
@@ -33,6 +35,7 @@ export function createApp({
   tokens = tokenSourceFromEnv(),
   sources = liveSources(),
   webOrigins = webOriginsFrom({}),
+  approverPasscode = null,
 }: AppDeps): Hono {
   const app = new Hono();
   app.use("*", ownPagesOnly(webOrigins));
@@ -53,7 +56,7 @@ export function createApp({
   app.route("/", createAcpRoutes(db, payments));
 
   // Agent runs: create, read, and tail the event stream.
-  app.route("/", createRunRoutes(db, llm, payments, tokens, sources));
+  app.route("/", createRunRoutes(db, llm, payments, tokens, sources, approverPasscode));
 
   return app;
 }

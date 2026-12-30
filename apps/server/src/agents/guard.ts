@@ -10,8 +10,9 @@
 // error. And a tool takes its amount from `ctx.state.permit`, so without the
 // Guardian there is nothing to pay.
 
-import type { Guardian } from "@openhouse/guardian";
-import type { GuardianRule, RunMode } from "@openhouse/schema";
+import type { CheckoutRequest, Guardian } from "@openhouse/guardian";
+import type { GuardianRule, Money, RunMode } from "@openhouse/schema";
+import type { Question } from "./approvals.js";
 import type { AgentContext, Tool } from "./types.js";
 
 /** A tool that opens, pays for or hands over a purchase. Its handler relies on a permit. */
@@ -30,11 +31,19 @@ export type GuardedTool = Tool & { readonly [guarded]: true };
 /** Thrown by a tool that failed and is certain no money moved. */
 export class NothingSpent extends Error {}
 
-export function guardTools(tools: PaymentTool[], guardian: Guardian, mode: RunMode): GuardedTool[] {
-  return tools.map((tool) => guard(tool, guardian, mode) as GuardedTool);
+/** Puts a question to a person. Null when there is no way to reach one. */
+export type AskPerson = ((ctx: AgentContext, question: Question) => Promise<void>) | null;
+
+export function guardTools(
+  tools: PaymentTool[],
+  guardian: Guardian,
+  mode: RunMode,
+  askPerson: AskPerson = null,
+): GuardedTool[] {
+  return tools.map((tool) => guard(tool, guardian, mode, askPerson) as GuardedTool);
 }
 
-function guard(tool: PaymentTool, guardian: Guardian, mode: RunMode): Tool {
+function guard(tool: PaymentTool, guardian: Guardian, mode: RunMode, askPerson: AskPerson): Tool {
   return {
     name: tool.name,
     description: tool.description,
@@ -44,9 +53,10 @@ function guard(tool: PaymentTool, guardian: Guardian, mode: RunMode): Tool {
       // A no is final. Otherwise a model could ask again with smaller numbers until
       // it learned exactly what it can get away with.
       if (state.stopped) throw new Error(state.stopped.reason);
+      if (state.waiting) throw new Error("waiting for a person to answer");
       tool.precheck?.(input, ctx);
 
-      if (tool.asksFor) await ask(ctx, guardian, mode, tool.asksFor(input));
+      if (tool.asksFor) await ask(ctx, guardian, mode, askPerson, tool.asksFor(input));
       const permit = state.permit;
       if (!permit) throw new Error("refused: nothing has been approved");
 
@@ -104,17 +114,15 @@ function guard(tool: PaymentTool, guardian: Guardian, mode: RunMode): Tool {
 
 // Everything but `requested` comes from our own records of the run, never from the
 // model.
-async function ask(
-  ctx: AgentContext,
-  guardian: Guardian,
+export function checkoutRequest(
+  { state }: AgentContext,
   mode: RunMode,
   requested: { quote_id: string; quantity: number },
-): Promise<void> {
-  const { state } = ctx;
+): CheckoutRequest {
   const { chosen, reasons } = state;
   if (!chosen || !reasons) throw new Error("refused: nothing has been decided on");
 
-  const answer = await guardian.evaluate({
+  return {
     run_id: state.runId,
     mode,
     rail: mode === "human" ? null : "acp",
@@ -123,8 +131,19 @@ async function ask(
     chosen,
     ...reasons,
     store_check: state.storeCheck?.result ?? "unknown",
-    approval: null, // W7
-  });
+    approval: state.approval,
+  };
+}
+
+async function ask(
+  ctx: AgentContext,
+  guardian: Guardian,
+  mode: RunMode,
+  askPerson: AskPerson,
+  requested: { quote_id: string; quantity: number },
+): Promise<void> {
+  const { state } = ctx;
+  const answer = await guardian.evaluate(checkoutRequest(ctx, mode, requested));
 
   switch (answer.decision) {
     case "allow":
@@ -135,13 +154,28 @@ async function ask(
       };
       return;
     case "needs_approval":
-      return stop(ctx, `needs a person's approval: ${answer.reason}`, answer.rule);
+      // They said yes, but not to this. Asking again could go round in circles.
+      if (state.approval) {
+        return stop(ctx, notCovered(state.approval.max_amount, answer.amount), answer.rule);
+      }
+      if (!askPerson) {
+        return stop(ctx, `needs a person's approval: ${answer.reason}`, answer.rule);
+      }
+      await askPerson(ctx, answer);
+      throw new Error("waiting for a person to answer");
     case "deny":
       return stop(ctx, answer.reason, answer.rule);
   }
 }
 
-function stop(ctx: AgentContext, reason: string, rule: GuardianRule | null): never {
+const show = (m: Money) => `${(m.amount_minor / 100).toFixed(2)} ${m.currency}`;
+
+const notCovered = (approved: Money, now: Money) =>
+  show(approved) === show(now)
+    ? "this isn't what the person said yes to"
+    : `the person said yes to ${show(approved)}, and it now costs ${show(now)}`;
+
+export function stop(ctx: AgentContext, reason: string, rule: GuardianRule | null): never {
   ctx.state.stopped = { reason, blocked_by: "guardian", rule };
   throw new Error(`refused: ${reason}`);
 }

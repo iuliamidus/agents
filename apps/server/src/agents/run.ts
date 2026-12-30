@@ -2,8 +2,16 @@
 // this is the file someone opens to understand what the system does.
 
 import { startActiveObservation, startObservation } from "@langfuse/tracing";
-import { createGuardian } from "@openhouse/guardian";
-import { type Policy, REGIONS, type Region, type RunMode } from "@openhouse/schema";
+import { type Guardian, createGuardian } from "@openhouse/guardian";
+import {
+  type Approval,
+  type Event,
+  type Policy,
+  type ProposedAction,
+  REGIONS,
+  type Region,
+  type RunMode,
+} from "@openhouse/schema";
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { runs } from "../db/schema.js";
@@ -11,17 +19,20 @@ import { sqliteAuditStore } from "../guardian/audit-store.js";
 import { DEMO_POLICIES } from "../guardian/policies.js";
 import type { PaymentHandler } from "../payments/handler.js";
 import type { LiveSources } from "../sources/index.js";
+import { askPerson } from "./approvals.js";
 import { type EventListener, createEmitter } from "./emit.js";
-import { guardTools } from "./guard.js";
+import { checkoutRequest, guardTools } from "./guard.js";
 import type { LlmClient } from "./llm.js";
+import { rebuild } from "./rebuild.js";
 import { parseIntent, runAnalyst, runScout, runTreasurer } from "./roles.js";
 import { checkStore } from "./store-check.js";
 import { FakeTokenSource, type TokenSource } from "./tokens.js";
 import { checkoutTools } from "./tools/checkout.js";
 import { handOffTools } from "./tools/handoff.js";
-import type { AgentContext, RunState } from "./types.js";
+import { type AgentContext, type RunState, newState } from "./types.js";
 
-export interface RunOptions {
+/** What any run needs, whether it is starting or carrying on. */
+export interface RunDeps {
   db: Db;
   llm: LlmClient;
   payments: PaymentHandler;
@@ -29,28 +40,34 @@ export interface RunOptions {
   sources: LiveSources;
   /** Mints the buyer-side payment token. Defaults to the fake source. */
   tokens?: TokenSource;
+  listener?: EventListener;
+  /** The Guardian's limits. There is always a Guardian; only its limits can be changed. */
+  policy?: Policy;
+  /** Whether a person can be asked. If not, a run that needs one stops. */
+  askPeople?: boolean;
+  /** Shown the state when a run pauses or ends. For tests. */
+  onState?: (state: RunState) => void;
+}
+
+export interface RunOptions extends RunDeps {
   brief: string;
   region: Region;
   /** `human` ends at the shop's own link. `sandbox` ends in a Stripe test payment. */
   mode: RunMode;
-  listener?: EventListener;
   /** Supplied by the caller so it can return the id before the run finishes. */
   runId?: string;
-  /** The Guardian's limits. There is always a Guardian; only its limits can be changed. */
-  policy?: Policy;
 }
 
 export interface RunResult {
   runId: string;
-  status: "completed" | "blocked" | "failed";
+  /** `waiting`: a person has been asked. `resumeRun` carries on once they answer. */
+  status: "completed" | "blocked" | "failed" | "waiting";
 }
 
 export async function startRun(options: RunOptions): Promise<RunResult> {
-  const { db, llm, payments, brief, region, mode, listener, sources } = options;
-  const tokens = options.tokens ?? new FakeTokenSource();
+  const { db, llm, brief, region, mode, sources } = options;
   const runId = options.runId ?? `run_${crypto.randomUUID()}`;
   const currency = REGIONS[region].currency;
-  const policy = options.policy ?? DEMO_POLICIES[region];
   const now = new Date().toISOString();
 
   db.insert(runs)
@@ -64,141 +81,203 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
     })
     .run();
 
-  const emitter = createEmitter(db, runId, listener);
-  const state: RunState = {
-    runId,
-    brief,
-    intent: null,
-    candidates: [],
-    chosen: null,
-    reasons: null,
-    declineReason: null,
-    checkout: null,
-    storeCheck: null,
-    ending: null,
-    permit: null,
-    stopped: null,
-  };
-  const ctx: AgentContext = { db, state, emit: emitter.emit };
+  const run = prepare(options, newState(runId, brief), region, mode);
+  const { ctx } = run;
+  const { state } = ctx;
+
+  return traced("agent-run", { brief, region, currency }, run, async () => {
+    await ctx.emit({
+      actor: "system",
+      type: "run.created",
+      payload: { brief_text: brief, region, currency, mode },
+    });
+
+    await step("parse-intent", () => parseIntent(ctx, llm, region));
+    db.update(runs)
+      .set({ intentJson: JSON.stringify(state.intent), updatedAt: new Date().toISOString() })
+      .where(eqId(runId))
+      .run();
+
+    await step("scout", () => runScout(ctx, llm, sources, region));
+
+    // No candidates is a legitimate outcome, not an error: Scout looked and
+    // found nothing worth passing on. Recording it as a blocked run with a reason is
+    // more useful to a reviewer than a stack trace.
+    if (state.candidates.length === 0) {
+      return block(ctx, {
+        reason: "scout found nothing that matched the brief",
+        blocked_by: "no_suitable_candidate",
+        rule: null,
+      });
+    }
+
+    await step("analyst", () => runAnalyst(ctx, llm, currency));
+
+    // The Analyst looked at everything and found nothing worth buying. The
+    // Treasurer never runs, so no checkout session is even opened.
+    if (state.declineReason !== null) {
+      return block(ctx, {
+        reason: `analyst declined every candidate: ${state.declineReason}`,
+        blocked_by: "no_suitable_candidate",
+        rule: null,
+      });
+    }
+
+    // Only finds out. What a difference means is the Guardian's decision, so that
+    // every refusal is made in one place and leaves an audit record.
+    await step("check-store", () => checkStore(ctx, sources));
+
+    return buy(run);
+  });
+}
+
+/**
+ * Carry on with a run that stopped to ask a person. Its state comes from its log,
+ * whether the server has restarted since or not, so both take the same path.
+ *
+ * `next` is the yes they gave, or the purchase to check again if they asked for
+ * a new price.
+ */
+export async function resumeRun(
+  deps: RunDeps,
+  runId: string,
+  log: Event[],
+  firstSeq: number,
+  next: Approval | ProposedAction,
+): Promise<RunResult> {
+  const { state, region, mode } = rebuild(runId, log);
+  const run = prepare(deps, state, region, mode, firstSeq);
+  const { ctx, guardian } = run;
+
+  return traced("agent-run-resumed", { brief: state.brief, region }, run, async () => {
+    if ("approval_id" in next) {
+      state.approval = next;
+      return buy(run);
+    }
+
+    // A new price. No model is needed to ask the same question again.
+    const answer = await guardian.evaluate(checkoutRequest(ctx, mode, next));
+    if (answer.decision === "deny") {
+      return block(ctx, { reason: answer.reason, blocked_by: "guardian", rule: answer.rule });
+    }
+    if (answer.decision === "needs_approval") {
+      await askPerson(ctx, answer);
+      return "waiting";
+    }
+    // Cheap enough now that nobody needs asking. This check isn't used: the
+    // Treasurer's own request is checked like any other.
+    guardian.settle(answer.evaluation_id, { status: "released", reason: "only a price check" });
+    return buy(run);
+  });
+}
+
+interface Run {
+  deps: RunDeps;
+  ctx: AgentContext;
+  guardian: Guardian;
+  region: Region;
+  mode: RunMode;
+}
+
+function prepare(deps: RunDeps, state: RunState, region: Region, mode: RunMode, firstSeq = 0): Run {
+  const { db, sources } = deps;
+  const { emit } = createEmitter(db, state.runId, deps.listener, firstSeq);
   const guardian = createGuardian({
-    policy,
+    policy: deps.policy ?? DEMO_POLICIES[region],
     store: sqliteAuditStore(db),
     requote: (quote) => sources.requote(quote, region),
-    emit: emitter.emit,
+    emit,
   });
+  return { deps, ctx: { db, state, emit }, guardian, region, mode };
+}
 
-  // One trace per run: a run is exactly Langfuse's definition of a trace, one
-  // self-contained unit of work.
-  return startActiveObservation("agent-run", async (root) => {
-    root.update({ input: { brief, region, currency } });
+/** The Treasurer's part, and how the run ends. */
+async function buy({ deps, ctx, guardian, region, mode }: Run): Promise<RunResult["status"]> {
+  const { state } = ctx;
+  // The mode decides which tools exist. A `human` run has none that can pay.
+  const tools =
+    mode === "human"
+      ? handOffTools()
+      : checkoutTools(deps.payments, deps.tokens ?? new FakeTokenSource());
+  const guarded = guardTools(tools, guardian, mode, deps.askPeople ? askPerson : null);
+  await step("treasurer", () =>
+    runTreasurer(ctx, deps.llm, guarded, REGIONS[region].currency, mode),
+  );
+  if (state.waiting) return "waiting";
 
+  // How it actually ended, not what the Analyst chose. If those ever differ,
+  // the last line of the trail has to be the one that is true.
+  const { ending } = state;
+  if (!ending) {
+    // The Guardian's reason when it said no. Otherwise the Treasurer just stopped.
+    return block(
+      ctx,
+      state.stopped ?? {
+        reason:
+          mode === "human"
+            ? "treasurer finished without handing over a link"
+            : "treasurer finished without authorizing a payment",
+        blocked_by: "error",
+        rule: null,
+      },
+    );
+  }
+
+  await ctx.emit({
+    actor: "system",
+    type: "run.completed",
+    payload: {
+      outcome: ending.outcome,
+      quote_id: ending.quoteId,
+      quantity: ending.quantity,
+      amount: ending.amount,
+    },
+  });
+  return "completed";
+}
+
+async function block(
+  ctx: AgentContext,
+  payload: NonNullable<RunState["stopped"]>,
+): Promise<"blocked"> {
+  await ctx.emit({ actor: "system", type: "run.blocked", payload });
+  return "blocked";
+}
+
+// One trace per stretch of work: a run is exactly Langfuse's definition of a trace,
+// one self-contained unit of work. A run that waited for a person has two.
+async function traced(
+  name: string,
+  input: Record<string, unknown>,
+  { deps, ctx }: Run,
+  work: () => Promise<RunResult["status"]>,
+): Promise<RunResult> {
+  const { runId } = ctx.state;
+  return startActiveObservation(name, async (root) => {
+    root.update({ input });
+    let status: RunResult["status"];
     try {
-      await ctx.emit({
-        actor: "system",
-        type: "run.created",
-        payload: { brief_text: brief, region, currency, mode },
-      });
-
-      await step("parse-intent", () => parseIntent(ctx, llm, region));
-      db.update(runs)
-        .set({ intentJson: JSON.stringify(state.intent), updatedAt: new Date().toISOString() })
-        .where(eqId(runId))
-        .run();
-
-      await step("scout", () => runScout(ctx, llm, sources, region));
-
-      // No candidates is a legitimate outcome, not an error: Scout looked and
-      // found nothing worth passing on. Recording it as a blocked run with a reason is
-      // more useful to a reviewer than a stack trace.
-      if (state.candidates.length === 0) {
-        await ctx.emit({
-          actor: "system",
-          type: "run.blocked",
-          payload: {
-            reason: "scout found nothing that matched the brief",
-            blocked_by: "no_suitable_candidate",
-            rule: null,
-          },
-        });
-        return finish(db, runId, root, "blocked");
-      }
-
-      await step("analyst", () => runAnalyst(ctx, llm, currency));
-
-      // The Analyst looked at everything and found nothing worth buying. The
-      // Treasurer never runs, so no checkout session is even opened.
-      if (state.declineReason !== null) {
-        await ctx.emit({
-          actor: "system",
-          type: "run.blocked",
-          payload: {
-            reason: `analyst declined every candidate: ${state.declineReason}`,
-            blocked_by: "no_suitable_candidate",
-            rule: null,
-          },
-        });
-        return finish(db, runId, root, "blocked");
-      }
-
-      // Only finds out. What a difference means is the Guardian's decision, so that
-      // every refusal is made in one place and leaves an audit record.
-      await step("check-store", () => checkStore(ctx, sources));
-
-      // The mode decides which tools exist. A `human` run has none that can pay.
-      const tools = mode === "human" ? handOffTools() : checkoutTools(payments, tokens);
-      await step("treasurer", () =>
-        runTreasurer(ctx, llm, guardTools(tools, guardian, mode), currency, mode),
-      );
-
-      // How it actually ended, not what the Analyst chose. If those ever differ,
-      // the last line of the trail has to be the one that is true.
-      const ending = state.ending;
-      if (!ending) {
-        await ctx.emit({
-          actor: "system",
-          type: "run.blocked",
-          // The Guardian's reason when it said no. Otherwise the Treasurer just stopped.
-          payload: state.stopped ?? {
-            reason:
-              mode === "human"
-                ? "treasurer finished without handing over a link"
-                : "treasurer finished without authorizing a payment",
-            blocked_by: "error",
-            rule: null,
-          },
-        });
-        return finish(db, runId, root, "blocked");
-      }
-
-      await ctx.emit({
-        actor: "system",
-        type: "run.completed",
-        payload: {
-          outcome: ending.outcome,
-          quote_id: ending.quoteId,
-          quantity: ending.quantity,
-          amount: ending.amount,
-        },
-      });
-      root.update({ output: ending });
-      return finish(db, runId, root, "completed");
+      status = await work();
+      if (ctx.state.ending) root.update({ output: ctx.state.ending });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       // The run's own trail records the failure. Emitting here rather than only
       // logging means a failed run is still reviewable in the console.
-      await ctx
-        .emit({
-          actor: "system",
-          type: "run.blocked",
-          payload: { reason, blocked_by: "error", rule: null },
-        })
-        .catch(() => {
-          // If even the terminal event cannot be recorded, there is nothing
-          // further to record it with.
-        });
+      await block(ctx, { reason, blocked_by: "error", rule: null }).catch(() => {
+        // If even the terminal event cannot be recorded, there is nothing
+        // further to record it with.
+      });
       root.update({ level: "ERROR", statusMessage: reason });
-      return finish(db, runId, root, "failed");
+      status = "failed";
     }
+    deps.db
+      .update(runs)
+      .set({ status, updatedAt: new Date().toISOString() })
+      .where(eqId(runId))
+      .run();
+    root.update({ metadata: { run_id: runId, status } });
+    deps.onState?.(ctx.state);
+    return { runId, status };
   });
 }
 
@@ -215,17 +294,6 @@ async function step(name: string, fn: () => Promise<void>): Promise<void> {
       .end();
     throw err;
   }
-}
-
-function finish(
-  db: Db,
-  runId: string,
-  root: { update: (a: Record<string, unknown>) => unknown },
-  status: RunResult["status"],
-): RunResult {
-  db.update(runs).set({ status, updatedAt: new Date().toISOString() }).where(eqId(runId)).run();
-  root.update({ metadata: { status } });
-  return { runId, status };
 }
 
 function eqId(runId: string) {
