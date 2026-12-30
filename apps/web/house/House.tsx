@@ -1,5 +1,6 @@
 "use client";
 
+import { ApprovalCard, openQuestion } from "@/app/runs/[id]/ApprovalCard";
 import { DecisionCard, HandoffCard } from "@/app/runs/[id]/EventLog";
 import { money, summarize } from "@/lib/events";
 import type { Event, RuleVerdict } from "@openhouse/schema";
@@ -324,6 +325,16 @@ export function House({
     if (done) setPanel((p) => p ?? { kind: "ending" });
   }, [done]);
 
+  // The clock is running, so the card doesn't wait for the dolls to catch up, and
+  // the dolls skip ahead to the moment the Guardian asks.
+  const asked = openQuestion(events);
+  const askedAt = asked?.seq;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each question, not each event
+  useEffect(() => {
+    if (askedAt === undefined || !opened) return;
+    if (director.played < events.length - 2) director.seek(events.length - 2);
+  }, [askedAt, opened]);
+
   function pointAt(e: PointerEvent): { x: number; y: number } {
     const m = svg.current?.getScreenCTM();
     if (!m) return { x: 0, y: 0 };
@@ -365,7 +376,7 @@ export function House({
     : done
       ? "The end. Pick up a doll, switch off a lamp, or drag the timeline back."
       : (stage.lastLine ?? (latest ? summarize(latest) : "The house is opening."));
-  const thinking = opened && !done && director.filed >= events.length && !view.say;
+  const thinking = opened && !done && !asked && director.filed >= events.length && !view.say;
 
   return (
     <div ref={root} className={styles.house}>
@@ -606,14 +617,18 @@ export function House({
 
       <div className={styles.top}>{header}</div>
 
-      {panel && (
+      {asked ? (
+        <aside className={styles.panel} aria-label="Question for you">
+          <ApprovalCard key={asked.payload.approval_id} asked={asked} events={events} />
+        </aside>
+      ) : panel ? (
         <aside className={styles.panel} aria-label="Details">
           <button type="button" className={styles.close} onClick={() => setPanel(null)}>
             Close
           </button>
           <PanelBody panel={panel} events={events.slice(0, director.filed)} />
         </aside>
-      )}
+      ) : null}
 
       <footer className={styles.dock}>
         <div className={styles.story}>

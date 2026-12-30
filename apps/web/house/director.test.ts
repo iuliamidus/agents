@@ -139,7 +139,21 @@ const evaluated = (verdict: "allow" | "deny" | "needs_approval", shop: RuleVerdi
     approval_id: null,
   },
 });
-const blocked = (blocked_by: "guardian" | "no_suitable_candidate" | "error"): Draft => ({
+const asked = (approval_id: string): Draft => ({
+  type: "approval.requested",
+  actor: "concierge",
+  payload: {
+    approval_id,
+    reason: "the shop is not on the list",
+    action,
+    triggered_by: "merchant_allowlist",
+    channel: "dashboard",
+    expires_at: null,
+  },
+});
+const blocked = (
+  blocked_by: "guardian" | "no_suitable_candidate" | "error" | "approval_timeout",
+): Draft => ({
   type: "run.blocked",
   actor: "system",
   payload: { reason: "because", blocked_by, rule: null },
@@ -203,6 +217,28 @@ const RUNS = {
     ...choice,
     evaluated("needs_approval", "needs_approval"),
     blocked("guardian"),
+  ),
+  "asked about, refreshed, then approved": script(
+    ...opening(3),
+    ...choice,
+    evaluated("needs_approval", "needs_approval"),
+    asked("a1"),
+    evaluated("needs_approval", "needs_approval"),
+    asked("a2"),
+    {
+      type: "approval.granted",
+      actor: "human",
+      payload: { approval_id: "a2", approver: "x", channel: "dashboard", note: null },
+    },
+    evaluated("allow", "needs_approval"),
+    completed("purchased"),
+  ),
+  "never answered": script(
+    ...opening(3),
+    ...choice,
+    evaluated("needs_approval", "needs_approval"),
+    asked("a1"),
+    blocked("approval_timeout"),
   ),
   "nothing found": script(...opening(0), blocked("no_suitable_candidate")),
   "failed mid-search": script(...opening(2), blocked("error")),
@@ -285,6 +321,17 @@ it("waits for a live run's next event, then carries on", () => {
   expect(show.director.done).toBe(false);
   show.director.script = events;
   untilDone(show);
+});
+
+it("keeps the phone ringing until there is an answer", () => {
+  const all = RUNS["never answered"];
+  const { stage, director } = play(all.slice(0, -1));
+  director.seek(all.length - 1);
+  for (let i = 0; i < 6000; i++) director.tick(1 / 60);
+  expect(stage.ringing).toBe(true);
+  director.script = all;
+  untilDone({ stage, director });
+  expect(stage.ringing).toBe(false);
 });
 
 it("can go back to an earlier moment", () => {

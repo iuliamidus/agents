@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
 // into the log, but a renderer that trusts its input is a renderer that breaks
 // in a demo when something upstream changes shape.
 
-export type RunStatus = "running" | "completed" | "blocked" | "failed";
+export type RunStatus = "running" | "waiting" | "completed" | "blocked" | "failed";
 
 export function useRunStream(runId: string): { events: Event[]; connected: boolean } {
   const [events, setEvents] = useState<Event[]>([]);

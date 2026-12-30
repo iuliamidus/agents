@@ -203,6 +203,24 @@ describe("yes", () => {
     expect(charged).toHaveLength(1);
   });
 
+  // Within one server the first answer is taken before the second is looked at. Two
+  // servers on one database can both look first, and only the database can decide.
+  it("loses to an answer given through another server a moment before", async () => {
+    const id = await ask();
+    const request = { approval_id: pending(id).approval_id, answer: "yes" as const };
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => {
+      // Read after the run was seen waiting, and before this answer claims it.
+      db.update(runs).set({ status: "running" }).run();
+      return now;
+    });
+    const reply = await answerer()(id, { ...request, passcode: PASSCODE });
+    clock.mockRestore();
+    await reply.work;
+    expect(reply.status).toBe(409);
+    expect(charged).toEqual([]);
+  });
+
   it("goes ahead at a lower price", async () => {
     const id = await ask();
     price = 4400;

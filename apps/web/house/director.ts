@@ -137,10 +137,11 @@ const beats: Beats = {
             fresh.price.amount_minor === original.price.amount_minor
           ? `I looked it up again. Still ${money(fresh.price)}.`
           : `I looked it up again. Now it’s ${money(fresh.price)}.`;
+    if (fresh.status === "fetched") stage.show({ tag: money(fresh.price) });
     yield* stage.speak("guardian", line);
   },
 
-  *"guardian.evaluated"(stage, { payload: { rules, verdict } }) {
+  *"guardian.evaluated"(stage, { payload: { rules, verdict, approval_id } }) {
     yield* atTheDoor(stage);
     stage.show({ room: "porch" });
     for (const [i, rule] of rules.entries()) {
@@ -149,7 +150,11 @@ const beats: Beats = {
     }
     const warnings = rules.filter((r) => r.verdict === "warn").length;
     const line = {
-      allow: warnings ? `You may pass, with ${plural(warnings, "caution")}.` : "You may pass.",
+      allow: approval_id
+        ? "It passes, and a person said yes."
+        : warnings
+          ? `You may pass, with ${plural(warnings, "caution")}.`
+          : "You may pass.",
       deny: "No. That breaks a rule.",
       needs_approval: "I can’t decide this one. It needs a person.",
     }[verdict];
@@ -164,10 +169,9 @@ const beats: Beats = {
   },
 
   *"approval.requested"(stage, { payload }) {
-    stage.ringing = true;
+    stage.ringing = true; // until the next scene, however long the answer takes
     yield* stage.goTo("concierge", 1, 905);
     yield* stage.wait(600);
-    stage.ringing = false;
     stage.dolls.concierge.arms = "wave";
     yield* stage.speak("concierge", `We need your answer. ${short(payload.reason, 80)}`);
     stage.dolls.concierge.arms = "idle";
@@ -244,7 +248,9 @@ const beats: Beats = {
           ? ["guardian", "Something went wrong, so we stopped."]
           : payload.blocked_by === "store_price_mismatch"
             ? ["treasurer", "The prices don’t agree, so we stopped."]
-            : ["guardian", "The door stays shut. Nothing was bought."];
+            : payload.blocked_by === "approval_timeout"
+              ? ["concierge", "Nobody answered, so nothing was bought."]
+              : ["guardian", "The door stays shut. Nothing was bought."];
     if (who === "guardian") stage.dolls.guardian.arms = "up";
     yield* stage.speak(who, line);
     stage.dolls.guardian.arms = "idle";
@@ -292,6 +298,7 @@ export class Director {
     if (!this.scene) {
       const event = this.script[this.played];
       if (!event) return;
+      this.stage.ringing = false;
       this.stage.file(FILED_BY[event.actor]);
       // `type` picks the entry, so the pair always matches; TypeScript can't see that.
       const beat = beats[event.type] as (s: Stage, e: Event, r: RunSoFar) => Move;

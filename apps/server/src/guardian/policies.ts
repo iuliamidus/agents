@@ -11,7 +11,7 @@ const demo = (region: Region, currency: string): Policy => ({
   session_budget: 200_00,
   velocity: { max_checkouts: 5, window_minutes: 60 },
   // Nobody has vetted a shop yet. A `human` run warns and carries on; a `sandbox`
-  // run needs approval, which nothing can give until W7, so it stops.
+  // run asks a person.
   allowed_merchant_domains: [],
   blocked_categories: ["weapons", "tobacco"],
   blocked_terms: ["firearm", "ammunition", "cigarettes", "vape", "gift card"],

@@ -1,0 +1,94 @@
+.card {
+  color: #1d1526;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.card h2 {
+  margin-bottom: 10px;
+  font-family: var(--font-display), serif;
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.1;
+}
+.card h3 {
+  margin: 18px 0 4px;
+  font-weight: 700;
+}
+.price strong {
+  font-size: 22px;
+  font-weight: 700;
+}
+.card li {
+  padding: 7px 0 7px 14px;
+  border-left: 3px solid #f0913a;
+}
+.card li + li {
+  margin-top: 6px;
+}
+.card button {
+  min-height: 46px;
+  border-radius: 3px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.card button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.card :is(button, input):focus-visible {
+  outline: 2px solid #1c5a47;
+  outline-offset: 2px;
+}
+.clock {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 12px;
+  border-block: 1px solid rgb(29 21 38 / 0.18);
+  font-variant-numeric: tabular-nums;
+}
+.clock button {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.card label {
+  font-weight: 600;
+}
+.secret {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 4px;
+  padding: 0 12px;
+  border: 1px solid #6a5b70;
+  border-radius: 3px;
+  background: #fff;
+  font-size: 18px;
+  -webkit-text-security: disc;
+}
+.answers {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  margin-top: 12px;
+}
+.yes {
+  background: #1c5a47;
+  color: #fff;
+}
+.no {
+  padding: 0 26px;
+  border: 1px solid #1d1526;
+}
+.error {
+  margin-top: 10px;
+  color: #9c2323;
+  font-weight: 600;
+}
+.note {
+  margin-top: 14px;
+  color: #5c4e62;
+  font-size: 13px;
+}

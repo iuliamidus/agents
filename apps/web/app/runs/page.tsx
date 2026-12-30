@@ -13,6 +13,7 @@ interface RunRow {
 // "blocked" is the system doing its job, so it doesn't read as a fault.
 const STATUS: Record<string, string> = {
   running: "Still going",
+  waiting: "Waiting for you",
   completed: "Finished",
   blocked: "Stopped",
   failed: "Went wrong",

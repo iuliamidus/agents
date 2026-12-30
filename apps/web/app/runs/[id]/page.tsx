@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, use } from "react";
 import { useRunStream } from "../useRunStream";
+import { ApprovalCard, openQuestion } from "./ApprovalCard";
 import { EventLog } from "./EventLog";
 
 // One run, two drawings of it. Both are given the same `events` and nothing else,
@@ -32,6 +33,7 @@ function Run({ id }: { id: string }) {
 
   if (!plain) return <House events={events} connected={connected} header={nav} />;
 
+  const asked = openQuestion(events);
   const terminal = events.find((e) => e.type === "run.completed" || e.type === "run.blocked");
   return (
     <main className="mx-auto w-full max-w-3xl px-6 py-6">
@@ -43,11 +45,18 @@ function Run({ id }: { id: string }) {
             ? terminal.type === "run.completed"
               ? "completed"
               : "blocked"
-            : connected
-              ? "running…"
-              : "disconnected"}
+            : asked
+              ? "waiting for you"
+              : connected
+                ? "running…"
+                : "disconnected"}
         </span>
       </header>
+      {asked && (
+        <div className="mt-6 max-w-md rounded bg-[#f7efe3] p-6">
+          <ApprovalCard key={asked.payload.approval_id} asked={asked} events={events} />
+        </div>
+      )}
       <EventLog events={events} />
     </main>
   );
