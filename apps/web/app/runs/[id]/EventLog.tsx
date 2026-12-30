@@ -84,7 +84,7 @@ export function HandoffCard({
   check: Extract<Event, { type: "treasurer.store_checked" }>["payload"] | undefined;
 }) {
   const warning = !check
-    ? "The price was not checked against the shop's own page."
+    ? "The price was not checked with the shop itself."
     : check.result === "match"
       ? null
       : `Check the price before you pay. We were quoted ${money(check.quoted)}, but ${check.detail}${

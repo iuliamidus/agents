@@ -46,7 +46,7 @@ const CAST: Record<DollName, { name: string; job: string; never: string }> = {
   },
   treasurer: {
     name: "Treasurer",
-    job: "Checks the shop’s own page, then goes to the till or brings you the link.",
+    job: "Checks the price with the shop itself, then goes to the till or brings you the link.",
     never: "Never pays without the Guardian’s permission.",
   },
   guardian: {

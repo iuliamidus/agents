@@ -68,7 +68,7 @@ export function scoutTools(search: ScoutSearch): Tool[] {
   const catalog: Tool<z.infer<typeof CatalogInput>, unknown> = {
     name: "search_catalog",
     description:
-      "Search live products across many independent Shopify stores. Already limited to the shopper's country, currency and budget. Returns quotes.",
+      "Search live products across many independent Shopify stores. Already limited to the shopper's currency and budget. Shops in the shopper's own country come first, and shops abroad appear only when there are few. Returns quotes.",
     inputSchema: CatalogInput,
     async handler({ query }, ctx) {
       assertTime(search);
@@ -195,6 +195,7 @@ async function look(
       price_minor: q.price.amount_minor,
       merchant: q.merchant,
       availability: q.availability,
+      ships_from_shoppers_country: q.ships_from_home,
     })),
     dropped_wrong_currency: found.length - inCurrency.length,
     dropped_over_budget: inCurrency.length - usable.length,

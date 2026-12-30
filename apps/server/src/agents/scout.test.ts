@@ -72,6 +72,7 @@ async function play(steps: Step[], over: Partial<LiveSources> = {}) {
       asked.push(q.query);
       return [aListing()];
     },
+    askShop: async () => null,
     readPage: async (url) => {
       asked.push(url);
       return [aListing({ source: "web" })];

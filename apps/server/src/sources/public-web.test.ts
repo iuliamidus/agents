@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPageGetter, isPublicAddress } from "./public-web.js";
+import { createPageGetter, createWeb, isPublicAddress } from "./public-web.js";
 
 describe("isPublicAddress", () => {
   it.each([
@@ -82,6 +82,42 @@ describe("the page getter", () => {
   it("stays out when robots.txt can't be read because the site is failing", async () => {
     const { get } = web({ "https://shop.example/robots.txt": { status: 503 } });
     await expect(get("https://shop.example/p")).rejects.toThrow(/robots/);
+  });
+
+  describe("sending a question to a shop", () => {
+    const shop = (replies: Record<string, Partial<Reply>>) => {
+      const sent: string[] = [];
+      const { postJson } = createWeb(async (url, _signal, body) => {
+        if (body) sent.push(`${url.href} ${body}`);
+        return { status: 404, location: null, text: "", ...replies[url.href] };
+      });
+      return { postJson, sent };
+    };
+    const ASK = "https://shop.example/api/ucp/mcp";
+
+    it("sends it, and hands back whatever came", async () => {
+      const { postJson, sent } = shop({ [ASK]: { status: 200, text: "{}" } });
+      expect(await postJson(ASK, { a: 1 })).toEqual({ status: 200, text: "{}" });
+      expect(sent).toEqual([`${ASK} {"a":1}`]);
+    });
+
+    it("follows the same rules as reading a page", async () => {
+      const { postJson, sent } = shop({
+        "https://shop.example/robots.txt": { status: 200, text: "User-agent: *\nDisallow: /api" },
+      });
+      await expect(postJson(ASK, {})).rejects.toThrow(/robots/);
+      await expect(postJson("https://127.0.0.1/x", {})).rejects.toThrow(/refused/);
+      await expect(postJson("http://shop.example/x", {})).rejects.toThrow(/refused/);
+      expect(sent).toEqual([]);
+    });
+
+    it("isn't passed on to wherever the shop points", async () => {
+      const { postJson, sent } = shop({
+        [ASK]: { status: 307, location: "https://169.254.169.254/" },
+      });
+      expect((await postJson(ASK, {})).status).toBe(307);
+      expect(sent).toHaveLength(1);
+    });
   });
 
   it("gives up on a redirect loop", async () => {

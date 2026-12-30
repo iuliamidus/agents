@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  askShopifyShop,
   lookUpShopifyVariant,
   parseCatalogReply,
   searchShopifyCatalog,
@@ -99,6 +100,108 @@ describe("the Shopify catalogue", () => {
       filters: { ships_to: { country: "GB" }, price: { max: 8800 } },
       context: { address_country: "GB", currency: "GBP" },
     });
+  });
+});
+
+describe("shops in the shopper's own country", () => {
+  const V = (n: number, currency = "GBP") => ({
+    ...variant,
+    id: `v${n}`,
+    price: { amount: 100, currency },
+  });
+  const search = async (home: unknown[], anywhere: unknown[]) => {
+    const asked: unknown[] = [];
+    const post = (async (_url: string, init: RequestInit) => {
+      const { filters } = JSON.parse(String(init.body)).params.arguments.catalog;
+      asked.push(filters.ships_from ?? "anywhere");
+      return Response.json(reply(...(filters.ships_from ? home : anywhere)));
+    }) as unknown as typeof fetch;
+    const q = { query: "pot", region: "uk" as const, currency: "GBP", maxPriceMinor: null };
+    const found = await searchShopifyCatalog(q, post);
+    return { asked, found: found.map((l) => [l.variant_ref, l.ships_from_home]) };
+  };
+
+  it("are the only ones asked for when there are enough", async () => {
+    const { asked, found } = await search([V(1), V(2), V(3)], [V(9)]);
+    expect(asked).toEqual([[{ country: "GB" }]]);
+    expect(found).toEqual([
+      ["v1", true],
+      ["v2", true],
+      ["v3", true],
+    ]);
+  });
+
+  it("come first when there are few, and the others are marked as abroad", async () => {
+    const { asked, found } = await search([V(1), V(2, "USD")], [V(1), V(9)]);
+    expect(asked).toEqual([[{ country: "GB" }], "anywhere"]);
+    expect(found).toEqual([
+      ["v1", true],
+      ["v2", true],
+      ["v9", false],
+    ]);
+  });
+});
+
+describe("asking the shop itself", () => {
+  const asking = async (status: number, ...variants: unknown[]) => {
+    const sent: Array<{ url: string; body: unknown }> = [];
+    const answer = await askShopifyShop(
+      {
+        url: "https://www.knitwear.example/products/merino?variant=1",
+        id: variant.id,
+        region: "uk",
+      },
+      async (url, body) => {
+        sent.push({ url, body });
+        return { status, text: JSON.stringify(reply(...variants)) };
+      },
+    ).catch((err: Error) => err.message);
+    return { sent, answer };
+  };
+
+  it("says which country the shopper is in, and never which currency to answer in", async () => {
+    const { sent, answer } = await asking(200, {
+      id: variant.id,
+      title: "4 cup",
+      price: variant.price,
+    });
+    expect(answer).toEqual({
+      offers: [{ price: { amount_minor: 5940, currency: "GBP" } }],
+      variant: "4 cup",
+    });
+    expect(sent[0]?.url).toBe("https://www.knitwear.example/api/ucp/mcp");
+    expect(sent[0]?.body).toMatchObject({
+      params: { arguments: { catalog: { ids: [variant.id], context: { address_country: "GB" } } } },
+    });
+    // Asked for pounds, a source may convert and not say so. Then this check would
+    // only be agreeing with itself.
+    expect(JSON.stringify(sent[0]?.body)).not.toContain("currency");
+  });
+
+  it("only takes the answer for that exact variant", async () => {
+    expect(
+      (
+        await asking(200, {
+          id: "gid://shopify/ProductVariant/2",
+          title: "6 cup",
+          price: variant.price,
+        })
+      ).answer,
+    ).toEqual({ offers: [], variant: null });
+  });
+
+  it("doesn't repeat Shopify's placeholder as if it were a size", async () => {
+    expect(
+      (await asking(200, { id: variant.id, title: "Default Title", price: variant.price })).answer,
+    ).toMatchObject({ variant: null });
+  });
+
+  it("has nothing to ask at a shop that isn't on Shopify", async () => {
+    expect((await asking(404)).answer).toBeNull();
+  });
+
+  it("takes a refusal as final", async () => {
+    expect((await asking(429)).answer).toMatch(/answered 429/);
   });
 });
 

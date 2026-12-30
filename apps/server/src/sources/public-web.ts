@@ -90,7 +90,8 @@ interface Reply {
   text: string;
 }
 
-async function get(url: URL, signal: AbortSignal): Promise<Reply> {
+// A GET, or a POST when there is a JSON body to send.
+async function send(url: URL, signal: AbortSignal, body?: string): Promise<Reply> {
   assertFetchable(url);
   const res = await new Promise<IncomingMessage>((resolve, reject) => {
     request(
@@ -98,16 +99,23 @@ async function get(url: URL, signal: AbortSignal): Promise<Reply> {
       {
         lookup: publicLookup,
         signal,
+        method: body === undefined ? "GET" : "POST",
         headers: {
           "user-agent": USER_AGENT,
-          accept: "text/html,text/plain;q=0.9",
           "accept-encoding": "gzip, br, deflate",
+          ...(body === undefined
+            ? { accept: "text/html,text/plain;q=0.9" }
+            : {
+                accept: "application/json, text/event-stream",
+                "content-type": "application/json",
+                "content-length": Buffer.byteLength(body),
+              }),
         },
       },
       resolve,
     )
       .on("error", reject)
-      .end();
+      .end(body);
   });
   const status = res.statusCode ?? 0;
   if (status !== 200) {
@@ -151,8 +159,15 @@ export interface Page {
 }
 
 export type PageGetter = (url: string) => Promise<Page>;
+/** Sends JSON and hands back the answer, whatever its status. Follows no redirects. */
+export type JsonPoster = (url: string, body: unknown) => Promise<{ status: number; text: string }>;
 
-export function createPageGetter(fetchOne: typeof get = get): PageGetter {
+export const createPageGetter = (fetchOne: typeof send = send) => createWeb(fetchOne).getPage;
+
+export function createWeb(fetchOne: typeof send = send): {
+  getPage: PageGetter;
+  postJson: JsonPoster;
+} {
   async function follow(
     start: string,
     signal: AbortSignal,
@@ -183,13 +198,28 @@ export function createPageGetter(fetchOne: typeof get = get): PageGetter {
     }
   });
 
-  return async (start) => {
-    const { url, reply } = await follow(start, AbortSignal.timeout(TIMEOUT_MS), async (hop) => {
-      // Before robots, so a refused address is never contacted at all.
-      assertFetchable(new URL(hop));
-      if (!(await robots.isAllowed(hop))) throw new Error("the site's robots.txt disallows it");
-    });
-    if (reply.status !== 200) throw new Error(`the site answered ${reply.status}`);
-    return { url, text: reply.text };
+  const assertWelcome = async (url: string) => {
+    // Before robots, so a refused address is never contacted at all.
+    assertFetchable(new URL(url));
+    if (!(await robots.isAllowed(url))) throw new Error("the site's robots.txt disallows it");
+  };
+
+  return {
+    async getPage(start) {
+      const signal = AbortSignal.timeout(TIMEOUT_MS);
+      const { url, reply } = await follow(start, signal, assertWelcome);
+      if (reply.status !== 200) throw new Error(`the site answered ${reply.status}`);
+      return { url, text: reply.text };
+    },
+    async postJson(url, body) {
+      await assertWelcome(url);
+      const signal = AbortSignal.timeout(TIMEOUT_MS);
+      const { status, text } = await fetchOne(new URL(url), signal, JSON.stringify(body)).catch(
+        (err: unknown) => {
+          throw signal.aborted ? new Error("the site took too long to answer") : err;
+        },
+      );
+      return { status, text };
+    },
   };
 }

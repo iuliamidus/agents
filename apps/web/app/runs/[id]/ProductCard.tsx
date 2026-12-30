@@ -13,6 +13,12 @@ export function ProductCard({
   const quote = events
     .filter((e) => e.type === "scout.candidate_added")
     .find((e) => e.payload.quote.quote_id === chosen?.quote_id)?.payload.quote;
+  // The shop's own name for the size or colour, when the title leaves it out.
+  const said = events.find((e) => e.type === "treasurer.store_checked")?.payload.variant;
+  const title = chosen?.title.toLowerCase() ?? "";
+  const variant = said?.split(" / ").every((part) => title.includes(part.toLowerCase()))
+    ? null
+    : said;
   const [broken, setBroken] = useState(false);
   if (!chosen) return null;
   return (
@@ -31,10 +37,14 @@ export function ProductCard({
         {quantity > 1 && `${quantity} × `}
         {chosen.title}
       </p>
+      {variant && <p className={styles.variant}>{variant}</p>}
       {chosen.url && (
         <a href={chosen.url} target="_blank" rel="noopener noreferrer" className={styles.shop}>
           See it at {new URL(chosen.url).hostname.replace(/^www\./, "")}
         </a>
+      )}
+      {quote?.ships_from_home === false && (
+        <p>This shop is abroad, so postage and import charges may be extra.</p>
       )}
     </>
   );

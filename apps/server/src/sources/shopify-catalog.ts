@@ -3,20 +3,24 @@
 // Docs read before writing this (CLAUDE.md rule 4), and tried live 2026-12-28:
 //   https://shopify.dev/docs/agents/catalog/global-catalog
 // `lookup_catalog` read there and tried live 2026-12-29.
+//   https://shopify.dev/docs/agents/catalog/storefront-catalog (one shop; 2026-12-30)
 //
 // JSON-RPC over HTTPS, no token. Each request names a public agent profile. The
 // default is Shopify's own example, which is for development: host one before
 // shipping and set OPENHOUSE_AGENT_PROFILE_URL.
 
-import type { Region } from "@openhouse/schema";
+import type { Money, Region } from "@openhouse/schema";
 import { z } from "zod";
 import { type Listing, hostOf, toListing } from "./listing.js";
+import type { JsonPoster } from "./public-web.js";
 
 const ENDPOINT = "https://catalog.shopify.com/api/ucp/mcp";
 const EXAMPLE_PROFILE =
   "https://shopify.dev/ucp/agent-profiles/examples/2026-08-25/valid-with-capabilities.json";
 const TIMEOUT_MS = 10_000;
 const RESULTS = 10;
+/** With fewer than this from the shopper's own country, look abroad too. */
+const ENOUGH = 3;
 /** Asked to wait longer than this, we give up instead. */
 const MAX_WAIT_S = 3;
 export const COUNTRY: Record<Region, string> = { uk: "GB", us: "US" };
@@ -71,19 +75,104 @@ export async function searchShopifyCatalog(
   q: CatalogQuery,
   post: typeof fetch = fetch,
 ): Promise<Listing[]> {
+  const home = await searchFrom("home", q, post);
+  const usable = home.filter((l) => l.price.currency === q.currency);
+  if (usable.length >= ENOUGH) return home;
+
+  const seen = new Set(home.map((l) => l.variant_ref));
+  const others = (await searchFrom("anywhere", q, post)).filter((l) => !seen.has(l.variant_ref));
+  // A full page of home results may not be all of them, so then we can't be sure.
+  const ships_from_home = home.length < RESULTS ? false : null;
+  return [...home, ...others.map((l) => ({ ...l, ships_from_home }))];
+}
+
+// "Ships to" is not enough: a shop in Australia ships to the UK too, with the
+// postage and import charges to match.
+async function searchFrom(
+  where: "home" | "anywhere",
+  q: CatalogQuery,
+  post: typeof fetch,
+): Promise<Listing[]> {
+  const country = COUNTRY[q.region];
   const body = await ask(post, "search_catalog", {
     query: q.query,
     filters: {
-      ships_to: { country: COUNTRY[q.region] },
+      ships_to: { country },
+      ...(where === "home" ? { ships_from: [{ country }] } : {}),
       available: true,
       // The ceiling is applied in USD at Shopify's own rate, so ask for a
       // little more than the budget. Our code does the exact check.
       ...(q.maxPriceMinor === null ? {} : { price: { max: Math.ceil(q.maxPriceMinor * 1.1) } }),
     },
-    context: { address_country: COUNTRY[q.region], currency: q.currency },
+    context: { address_country: country, currency: q.currency },
     pagination: { limit: RESULTS },
   });
-  return parseCatalogReply(body, new Date().toISOString());
+  const ships_from_home = where === "home" ? true : null;
+  return parseCatalogReply(body, new Date().toISOString()).map((l) => ({ ...l, ships_from_home }));
+}
+
+/** What a shop says about one item: its price, and its own name for the size or colour. */
+export interface ShopAnswer {
+  offers: Array<{ price: Money }>;
+  variant: string | null;
+}
+
+const ShopReply = z.object({
+  result: z.object({
+    structuredContent: z.object({
+      products: z.array(z.object({ variants: z.array(z.unknown()) })).nullish(),
+    }),
+  }),
+});
+const ShopVariant = z.object({
+  id: z.string(),
+  title: z.string().nullish(),
+  price: z.object({ amount: z.number().int(), currency: z.string().length(3) }),
+});
+
+/**
+ * Ask the shop itself, at the address every Shopify shop publishes for agents.
+ * Null if the shop isn't on Shopify, so there is nobody to ask.
+ *
+ * Only the shopper's country is sent. Naming a currency could get us a converted
+ * price that no one said was converted. Tried on 2026-12-30: a shop that sells in
+ * pounds answers in pounds, and one that doesn't answers in its own currency.
+ */
+export async function askShopifyShop(
+  { url, id, region }: { url: string; id: string; region: Region },
+  post: JsonPoster,
+): Promise<ShopAnswer | null> {
+  const { status, text } = await post(
+    new URL("/api/ucp/mcp", url).href,
+    toolCall("lookup_catalog", { ids: [id], context: { address_country: COUNTRY[region] } }),
+  );
+  if (status === 404) return null;
+  if (status !== 200) throw new Error(`the shop answered ${status}`);
+
+  const reply = ShopReply.safeParse(parseJson(text));
+  if (!reply.success) throw new Error("the shop's answer was not in the expected shape");
+  const variants = (reply.data.result.structuredContent.products ?? []).flatMap((p) =>
+    p.variants.flatMap((raw) => {
+      const v = ShopVariant.safeParse(raw);
+      return v.success && v.data.id === id ? [v.data] : [];
+    }),
+  );
+  const title = variants[0]?.title?.trim().slice(0, 100);
+  return {
+    offers: variants.map((v) => ({
+      price: { amount_minor: v.price.amount, currency: v.price.currency },
+    })),
+    // What Shopify calls the only version of a product.
+    variant: title && title !== "Default Title" ? title : null,
+  };
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 /** One exact variant, as it is now. Null if Shopify no longer lists it. */
@@ -124,21 +213,18 @@ function send(post: typeof fetch, tool: string, catalog: object): Promise<Respon
       accept: "application/json, text/event-stream",
     },
     signal: AbortSignal.timeout(TIMEOUT_MS),
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: {
-        name: tool,
-        arguments: {
-          meta: {
-            "ucp-agent": { profile: process.env.OPENHOUSE_AGENT_PROFILE_URL || EXAMPLE_PROFILE },
-          },
-          catalog,
-        },
-      },
-    }),
+    body: JSON.stringify(toolCall(tool, catalog)),
   });
+}
+
+function toolCall(tool: string, catalog: object) {
+  const profile = process.env.OPENHOUSE_AGENT_PROFILE_URL || EXAMPLE_PROFILE;
+  return {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: tool, arguments: { meta: { "ucp-agent": { profile } }, catalog } },
+  };
 }
 
 export function parseCatalogReply(body: unknown, fetchedAt: string): Listing[] {
@@ -169,6 +255,7 @@ export function parseCatalogReply(body: unknown, fetchedAt: string): Listing[] {
         product_url: v.url ?? null,
         checkout_url: v.checkout_url ?? null,
         image_url: pictureIn(v.media) ?? pictureIn(product.media),
+        ships_from_home: null, // the reply doesn't say; the search does
         fetched_at: fetchedAt,
       });
       return listing ? [listing] : [];

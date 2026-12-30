@@ -31,8 +31,8 @@ export function rebuild(
         break;
       }
       case "treasurer.store_checked": {
-        const { store_price, result, detail } = event.payload;
-        state.storeCheck = { store_price, result, detail };
+        const { store_price, result, detail, variant } = event.payload;
+        state.storeCheck = { store_price, result, detail, variant };
         break;
       }
     }

@@ -186,7 +186,7 @@ What exists today (W4). See `docs/plan.md` for the schedule.
 | Langfuse tracing + prompt management | ✅ built (committed fallbacks) | `apps/server/src/observability`, `src/prompts` |
 | Plain live event log (web) | ✅ built | `apps/web/app/runs` |
 | Live Scout, quotes passed by id | ✅ built; Shopify and web-search paths both verified live | `apps/server/src/agents/tools/scout.ts`, `src/sources` |
-| Two endings, and the check against the shop's own page | ✅ built, both verified live | `apps/server/src/agents/tools`, `agents/store-check.ts` |
+| Two endings, and the check with the shop itself | ✅ built, both verified live | `apps/server/src/agents/tools`, `agents/store-check.ts` |
 | Guardian gateway (7 checks + audit) | ✅ built and connected to both endings; `allow` verified live in a `human` run. Its refusals are covered by tests, not yet seen live | `packages/guardian`, `apps/server/src/agents/guard.ts`, `src/guardian` |
 | Console renderer | ⬜ W5 | `apps/web` |
 | House renderer (SVG) | First version (2026-12-29) | `apps/web` |
@@ -221,7 +221,7 @@ schema.
 4. `scout.candidate_added` (scout) — one per nominated candidate. **Changed:** carries the full `Quote`.
 5. `analyst.shortlisted` (analyst) — scored candidates against weighted criteria.
 6. `analyst.decided` (analyst) — the chosen `quote_id`, the rationale, and every rejected alternative with a reason.
-7. `treasurer.store_checked` (treasurer) — **new:** the quote against the shop's own page.
+7. `treasurer.store_checked` (treasurer) — **new:** the quote against what the shop itself says.
 8. `guardian.requoted` (guardian) — **new:** the price and availability fetched again, next to the original.
 9. `guardian.evaluated` (guardian) — all seven verdicts and the combined decision.
 10. The ending:

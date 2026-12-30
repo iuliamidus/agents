@@ -120,10 +120,10 @@ const beats: Beats = {
       room: "counting",
     });
     const line = {
-      match: "The shop’s own page agrees.",
-      price_differs: "The shop’s own page has another price.",
+      match: "The shop itself agrees.",
+      price_differs: "The shop itself has another price.",
       currency_differs: "The shop charges in another currency.",
-      unknown: "I couldn’t read the shop’s own page.",
+      unknown: "The shop couldn’t confirm that price.",
     }[payload.result];
     yield* stage.speak("treasurer", line);
   },

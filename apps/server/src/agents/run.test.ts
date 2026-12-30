@@ -151,6 +151,7 @@ const sources: LiveSources = {
     aListing({ product_ref: "us:jumper", title: "Wool jumper", minor: 4000, currency: "USD" }),
   ],
   // The shop's own page agrees with the jumper the tests choose.
+  askShop: async () => null,
   readPage: async () => [aListing({ minor: 4500 })],
   requote: async (quote) => priceNow(quote.price.amount_minor),
 };

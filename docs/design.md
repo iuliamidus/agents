@@ -439,7 +439,7 @@ invented product ids.
 
 - **Treasurer's tool** takes `quote_id` and `quantity`, nothing else. The
   quantity ceiling stays above 1 on purpose: W7 needs an attempt to refuse.
-- **Store check, first:** code compares the quote with the shop's own page
+- **Store check, first:** code compares the quote with what the shop itself says
   (`agents/store-check.ts`). The result is a match, a different price, a
   different currency, or unknown. Unknown is never treated as a match. It only
   finds out; the Guardian decides what a difference means.
@@ -487,9 +487,6 @@ feeds the Analyst the same recorded quotes twice.
   requesting more data than needed. Neither addresses audit records. Until
   Shopify confirms, log only nominated quotes and only the fields in §9.1. If
   it isn't allowed, the log keeps the decision and a reference, not the price.
-- **Shops abroad** — the catalogue converts prices and doesn't say so. Both live
-  runs on 2026-12-29 chose a shop that charges in another currency. Consider
-  preferring shops that sell in the shopper's own.
 - **Final total** — in `human` mode shipping and tax are set at the store, after
   the Guardian has ruled on the item price. The catalogue gives shipping
   estimates, but not for every item, and some look wrong for the public (one was

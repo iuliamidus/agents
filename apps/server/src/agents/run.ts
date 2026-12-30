@@ -125,7 +125,7 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
 
     // Only finds out. What a difference means is the Guardian's decision, so that
     // every refusal is made in one place and leaves an audit record.
-    await step("check-store", () => checkStore(ctx, sources));
+    await step("check-store", () => checkStore(ctx, sources, region));
 
     return buy(run);
   });

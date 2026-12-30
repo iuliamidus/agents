@@ -1,10 +1,12 @@
 import type { FreshPrice, Quote, Region } from "@openhouse/schema";
 import type { Listing } from "./listing.js";
 import { listingsFromPage } from "./product-page.js";
-import { createPageGetter } from "./public-web.js";
+import { createWeb } from "./public-web.js";
 import { sameOnPage, toFreshPrice } from "./requote.js";
 import {
   type CatalogQuery,
+  type ShopAnswer,
+  askShopifyShop,
   lookUpShopifyVariant,
   searchShopifyCatalog,
 } from "./shopify-catalog.js";
@@ -18,12 +20,14 @@ export type { CatalogQuery } from "./shopify-catalog.js";
 export interface LiveSources {
   searchCatalog(q: CatalogQuery): Promise<Listing[]>;
   readPage(url: string): Promise<Listing[]>;
+  /** What the shop itself says about a quote. Null when it has nobody to ask. */
+  askShop(quote: Quote, region: Region): Promise<ShopAnswer | null>;
   /** The same item's price now, from the source it was first quoted by. */
   requote(quote: Quote, region: Region): Promise<FreshPrice>;
 }
 
 export function liveSources(): LiveSources {
-  const getPage = createPageGetter();
+  const { getPage, postJson } = createWeb();
   const readPage = async (url: string) => {
     const page = await getPage(url);
     return listingsFromPage(page.text, page.url, new Date().toISOString());
@@ -31,6 +35,10 @@ export function liveSources(): LiveSources {
   return {
     searchCatalog: (q) => searchShopifyCatalog(q),
     readPage,
+    async askShop({ source, variant_ref, product_url }, region) {
+      if (source !== "shopify_catalog" || !variant_ref || !product_url) return null;
+      return askShopifyShop({ url: product_url, id: variant_ref, region }, postJson);
+    },
     async requote(quote, region) {
       if (quote.source === "web") {
         return toFreshPrice(sameOnPage(quote, await readPage(quote.product_ref)));

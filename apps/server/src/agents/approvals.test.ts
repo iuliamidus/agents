@@ -83,6 +83,7 @@ const sources: LiveSources = {
     aListing({ product_ref: "a", minor: 4500 }),
     aListing({ product_ref: "b", minor: 3000 }),
   ],
+  askShop: async () => null,
   readPage: async () => [aListing({ minor: 4500 })],
   requote: async (): Promise<FreshPrice> => ({
     status: "fetched",

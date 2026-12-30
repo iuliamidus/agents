@@ -279,3 +279,13 @@ Decided and documented; not built yet. This is W3b.
 - **Steps still write to shared state,** changing the plan of 2026-12-29: rebuilding from the log didn't need them to return results.
 - **A person is shown the shop's own picture and link,** in the question and at the end. Asked for after the first real question (`run_aab7d82f`), which a name alone made hard to judge; it timed out, and nothing was bought. No agent sees the picture. The browser loads it straight from the shop's server.
 - **First purchase approved by a person** (`run_f21718e3`): £23.00 asked, approved and paid in test mode, one approval used once. Both real questions that day were about Australian shops whose own pages answered 429, so neither price was confirmed by the shop.
+
+### Local shops, and asking the shop itself (2026-12-30)
+
+- **Scout looks in the shopper's own country first,** with the catalogue's `ships_from` filter. We only used `ships_to`, which a shop in Australia passes. With fewer than 3 usable results it looks abroad too, and those are marked.
+- **The price check asks the shop, not its web page.** Every Shopify shop publishes an address for agents (`/api/ucp/mcp`), documented by Shopify. Their pages had started answering 429, "wait 60 seconds". Other shops still have their page read. A refusal at one is never followed by a try at the other.
+- **We tell the shop the country, never a currency.** Asked for pounds, it might convert and not say so, and the check would only agree with itself. Tried on 12 shops: 9 answered in pounds, and naming yen instead changed nothing at the 5 where we tried it. The 3 that don't sell in pounds answered in dollars, rand or dinars.
+- **Some earlier "the shop charges in another currency" warnings were probably false.** Reading a page can't say the shopper is in the UK, so shops showed us prices for elsewhere. `alternativebrewing.com.au` warned on 2026-12-29, yet has a UK price in pounds.
+- **The card names the size when the title doesn't.** The £23.00 pot approved in `run_f21718e3` was the 1-cup size. The catalogue left that out; the shop itself says it.
+- **Checked live, with no model:** 12 items at 12 shops, all in the shopper's country; 11 prices confirmed, 1 refused by robots.txt.
+- **Still to do before deploying:** Shopify asks hosted agents to sign their requests (Web Bot Auth), and we still use its example agent profile.

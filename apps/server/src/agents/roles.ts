@@ -406,6 +406,7 @@ function forModel(q: Quote) {
     merchant: q.merchant,
     category: q.category,
     availability: q.availability,
+    ships_from_shoppers_country: q.ships_from_home,
   };
 }
 

@@ -155,6 +155,7 @@ export function listingsFromPage(html: string, pageUrl: string, fetchedAt: strin
         product_url: pageUrl,
         checkout_url: null,
         image_url: pictureOf(product, pageUrl),
+        ships_from_home: null,
         fetched_at: fetchedAt,
       });
       return listing ? [listing] : [];

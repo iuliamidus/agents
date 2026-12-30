@@ -23,7 +23,7 @@ const context = (): AgentContext => ({
     reasons: { rationale: "warm", alternatives_rejected: [] },
     declineReason: null,
     checkout: null,
-    storeCheck: { store_price: null, result: "match", detail: "" },
+    storeCheck: { store_price: null, result: "match", detail: "", variant: null },
     ending: null,
     permit: null,
     stopped: null,
