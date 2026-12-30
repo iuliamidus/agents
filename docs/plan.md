@@ -6,7 +6,8 @@ weekend. All work is on `main`; tag each weekend `w1`…`w10` when it is done.
 
 **Where we are:** W1–W3b are built. **W4, the Guardian, is built and connected,** and has
 stopped a live run. Still to do before tagging it: the owner's line-by-line review.
-W5 has started with the design pass.
+The W5 design pass is done, and it brought the W6 dollhouse forward: every run now plays out in
+the house, with the plain log one click away. The console is still to build.
 W3b was inserted on 2026-12-28 when the project moved from a stored catalogue to live search. Later weekends
 keep their numbers, because the decision log, tags and code refer to them; they
 just start one weekend later.

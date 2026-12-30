@@ -250,3 +250,13 @@ Decided and documented; not built yet. This is W3b.
 ## One branch (2026-12-29)
 
 - **All work happens on `main`.** One person works here, so weekend branches had no reviewer and kept finished work out of sight. The full checks run before each push instead, and tags still mark the weekends.
+
+## The dollhouse (2026-12-29)
+
+- **The house is the main view of a run.** It is a doll's house at dusk, and wooden dolls act out the events. The log is one click away and gets the same events.
+- **SVG instead of PixiJS, which the brief had planned.** About 25 things move at once, and a browser draws that at 60 frames a second without help. SVG stays sharp at any size, its lamps and buttons work from a keyboard, and there is no new dependency. PixiJS earns its place with thousands of moving things or shader effects.
+- **What happens is kept apart from how it is drawn.** `stage.ts` moves the dolls, `director.ts` turns each event type into a scene, and neither knows about React or SVG. Changing the renderer later would not touch them.
+- **A new event type without a scene is a type error,** so the house can't silently skip part of a run.
+- **Agents hand over a price tag, not the product,** because a `quote_id` is all they really pass. The parcel appears only after a test purchase.
+- **The house never offers a choice that doesn't exist.** The design let you approve a purchase; the app won't until approvals are built in W7.
+- **Tested with saved runs:** a link handed over, a test purchase, a Guardian stop and a failure. Those showed what invented data hadn't, such as a raw error message spilling out of its card.

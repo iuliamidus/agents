@@ -58,7 +58,7 @@ Plan mode is read-only — Claude analyzes and writes a plan but can't touch fil
 - `/rewind` to roll back to a checkpoint when a direction proves wrong — cheaper than untangling.
 
 ### 1.3 Docs, not vibes
-Claude Code will confidently invent plausible API shapes. For every external surface (ACP, Stripe, Shopify, PixiJS), the prompt must include the doc URL and the instruction to **fetch and read it before writing code**. This is in CLAUDE.md, but repeat it in prompts for integration work. The ACP spec lives at https://www.agenticcommerce.dev — treat it as the source of truth for W2.
+Claude Code will confidently invent plausible API shapes. For every external surface (ACP, Stripe, Shopify), the prompt must include the doc URL and the instruction to **fetch and read it before writing code**. This is in CLAUDE.md, but repeat it in prompts for integration work. The ACP spec lives at https://www.agenticcommerce.dev — treat it as the source of truth for W2.
 
 ### 1.4 Permissions & safety rails
 First session: run `/permissions`. Sensible posture for this project:
@@ -87,7 +87,7 @@ event; two renderers (house, console) consume the same stream.
 
 ## Layout
 - apps/server    — Hono/Node: agent runtime, ACP merchant endpoints, SSE stream
-- apps/web       — Next.js: storefront, console UI, house UI (PixiJS)
+- apps/web       — Next.js: storefront, console UI, house UI (SVG)
 - packages/schema   — Zod: events, quotes, intents, policies, audit records
 - packages/guardian — the OSS policy + audit gateway (standalone, publishable)
 
@@ -105,8 +105,8 @@ event; two renderers (house, console) consume the same stream.
 3. NO NEW DEPENDENCIES without asking. Banned outright: LangChain/LangGraph/
    CrewAI or any agent framework, Redis/queues, 3D libraries, ORMs other than
    Drizzle, CSS frameworks other than Tailwind.
-4. DOCS BEFORE INTEGRATION: before writing code against ACP, Stripe, Shopify,
-   or PixiJS, fetch and read the official docs/spec. Never guess an API shape.
+4. DOCS BEFORE INTEGRATION: before writing code against ACP, Stripe or
+   Shopify, fetch and read the official docs/spec. Never guess an API shape.
    ACP spec: https://www.agenticcommerce.dev
 5. TEST MODE ONLY: Stripe test keys only. On a real store we stop at the
    checkout link and a human pays. If code could move real money, stop and say
@@ -345,7 +345,9 @@ Use `/audit-review` after: does the trail satisfy an imaginary model-risk review
 **Done when:** you can replay any historical run and export it. **Tag `w5`.**
 
 ### W6 — House mode
-**Objective:** PixiJS renderer: rooms, sprites, scene beats driven by the same events.
+**Objective:** the dollhouse: rooms, dolls, scene beats driven by the same events.
+
+> **First version built 2026-12-29, in SVG and without PixiJS** (reasons in `docs/decisions.md`). The prompts below are kept as a record.
 
 **Session 1 — scene director.**
 ```

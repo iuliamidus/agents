@@ -189,7 +189,7 @@ What exists today (W4). See `docs/plan.md` for the schedule.
 | Two endings, and the check against the shop's own page | ✅ built, both verified live | `apps/server/src/agents/tools`, `agents/store-check.ts` |
 | Guardian gateway (7 checks + audit) | ✅ built and connected to both endings; `allow` verified live in a `human` run. Its refusals are covered by tests, not yet seen live | `packages/guardian`, `apps/server/src/agents/guard.ts`, `src/guardian` |
 | Console renderer | ⬜ W5 | `apps/web` |
-| House renderer (PixiJS) | ⬜ W6 | `apps/web` |
+| House renderer (SVG) | First version (2026-12-29) | `apps/web` |
 | Concierge approvals + Issuing card rail | ⬜ W7 | — |
 
 ## The two-renderer rule (brief §2)

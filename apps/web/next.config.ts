@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
   // artifact, so both renderers always see the schema as committed with no
   // build step to forget. Next has to compile it like first-party code.
   transpilePackages: ["@openhouse/schema"],
+  // Its badge sits on top of the house's caption. Errors still show without it.
+  devIndicators: false,
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${SERVER_ORIGIN}/:path*` }];
   },
