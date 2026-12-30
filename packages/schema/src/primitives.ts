@@ -61,6 +61,16 @@ export const Intent = z.object({
 });
 export type Intent = z.infer<typeof Intent>;
 
+// What a shopper has told us about themselves, to save typing it each time. Optional,
+// all of it: plenty of things have no size and aren't for anyone in particular.
+export const Shopper = z.object({
+  shopping_for: z.enum(["women", "men", "children"]).nullable(),
+  size: z.string().trim().min(1).max(60).nullable(),
+  // Likes and dislikes in their own words, such as "no polyester".
+  notes: z.string().trim().min(1).max(200).nullable(),
+});
+export type Shopper = z.infer<typeof Shopper>;
+
 // A single weighted criterion the Analyst scores candidates against.
 export const Criterion = z.object({
   name: z.string(),

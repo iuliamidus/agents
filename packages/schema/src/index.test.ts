@@ -44,6 +44,7 @@ const samples: Record<string, unknown> = {
       region: "uk",
       currency: "GBP",
       mode: "human",
+      shopper: null,
     },
   },
   "brief.parsed": {
@@ -307,6 +308,17 @@ describe("validateEvent", () => {
   // Regions exist so the system never converts currency. The run's settlement
   // currency therefore has to be recoverable from the trail itself, including
   // when the brief named no budget at all.
+  it("keeps a shopper's preferences on run.created, and still reads runs without any", () => {
+    const shopper = { shopping_for: "women", size: "UK 12", notes: null };
+    const read = (over: object) => {
+      const result = validateEvent(withPayload("run.created", over));
+      return result.ok && result.event.type === "run.created" && result.event.payload.shopper;
+    };
+    expect(read({ shopper })).toEqual(shopper);
+    expect(read({ shopper: undefined })).toBeNull();
+    expect(read({ shopper: { ...shopper, size: "" } })).toBe(false);
+  });
+
   it("records region and currency on run.created even with no budget in the brief", () => {
     const result = validateEvent(samples["run.created"]);
     expect(result.ok).toBe(true);

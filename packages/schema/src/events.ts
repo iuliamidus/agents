@@ -10,6 +10,7 @@ import {
   Rail,
   Region,
   RuleResult,
+  Shopper,
 } from "./primitives";
 import {
   Availability,
@@ -56,6 +57,9 @@ const RunCreated = defineEvent("run.created", "system", {
   region: Region,
   currency: z.string().length(3),
   mode: RunMode,
+  // Kept because it changes what gets chosen: without it, nobody could tell later
+  // why a size was insisted on. Null when none was given, and before 2026-12-30.
+  shopper: Shopper.nullable().default(null),
 });
 
 const BriefParsed = defineEvent("brief.parsed", "system", {
