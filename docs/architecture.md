@@ -8,7 +8,7 @@ design, and `docs/decisions.md` is the running decision log.
 
 > **Target vs. today.** The diagram and data flow below describe the target:
 > agents that search live, with no stored product catalogue. All of it
-> works today except approvals (W7). The
+> works today. The
 > [implementation status](#implementation-status) table says which is which.
 
 ## Technology stack
@@ -190,7 +190,8 @@ What exists today (W4). See `docs/plan.md` for the schedule.
 | Guardian gateway (7 checks + audit) | ✅ built and connected to both endings; `allow` verified live in a `human` run. Its refusals are covered by tests, not yet seen live | `packages/guardian`, `apps/server/src/agents/guard.ts`, `src/guardian` |
 | Console renderer | ⬜ W5 | `apps/web` |
 | House renderer (SVG) | First version (2026-12-29) | `apps/web` |
-| Concierge approvals + Issuing card rail | ⬜ W7 | — |
+| Concierge approvals | ✅ W7 | `apps/server/src/agents/answer.ts` |
+| Issuing card rail | ⬜ W7 | — |
 
 ## The two-renderer rule (brief §2)
 
@@ -233,14 +234,15 @@ reason for every candidate, then `run.blocked` with
 `blocked_by: "no_suitable_candidate"`. The Treasurer never runs. Scout finding
 nothing ends the same way, straight after step 3.
 
-**Escalation.** On `needs_approval` the run will pause after step 9 (W7) and emit
+**Escalation.** On `needs_approval` the run pauses after step 9 and emits
 `approval.requested` (concierge), then `approval.granted` or `approval.denied`
 (human). A grant returns to step 8: time has passed, so the price is fetched
 and checked again before anything is released.
 
 **Deny.** Goes straight to `run.blocked` with the tripped rule recorded. The model
-gets no second try, or it could keep asking until it found the limit. Until W7,
-`needs_approval` ends the same way, because nobody can be asked.
+gets no second try, or it could keep asking until it found the limit. With
+no `APPROVER_PASSCODE` set, `needs_approval` ends the same way, because nobody can be
+asked. How waiting and answering work is in [`approvals.md`](approvals.md).
 
 ## How a payment tool gets its permission
 

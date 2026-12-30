@@ -367,7 +367,7 @@ this session — animation timing and event mapping first, art later.
 ### W7 — Adversarial weekend + approvals + card rail
 **Objective:** the showstopper demo + human-in-the-loop + Stripe Issuing fallback.
 
-**Session 1 — approvals end-to-end.** Concierge event flow: `approval.requested` pauses the run; console gets an approve/deny queue; house rings the hallway phone. Timeout policy (deny after N minutes).
+**Session 1 — approvals end-to-end.** ✅ Done 2026-12-30; see `docs/approvals.md`. Concierge event flow: `approval.requested` pauses the run; console gets an approve/deny queue; house rings the hallway phone. Timeout policy (deny after N minutes).
 
 **Session 2 — the injection demo.**
 ```

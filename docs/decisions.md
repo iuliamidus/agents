@@ -267,3 +267,13 @@ Decided and documented; not built yet. This is W3b.
 - **Live runs were not live.** The web app compressed the event stream, and the compressor held events back until it had enough of them. The server now marks the stream `no-transform`. Replays hid this, because a finished run arrives all at once.
 - **One request can't be posted twice.** A double click started two paid runs, because the button was only disabled on the next render.
 - **Browser tests never post to port 3000.** One did, on 2026-12-30, and started a real run (`run_c80a33f9`, "A moka pot, nokey"). Nothing was bought. Tests now use a stand-in server on another port and check for it first.
+
+### Approvals (2026-12-30)
+
+- **A waiting run is a row in the database.** Nothing keeps running. An answer rebuilds the run from its log, so carrying on and carrying on after a restart are the same code. Details in `docs/approvals.md`.
+- **A person is whoever types the passcode, each time.** The record says "someone with the passcode", because that is all it proves. The browser is never offered it to save. With no passcode set, such a run stops as before.
+- **3 minutes to answer, with a refresh** that looks the price up again and restarts the clock. Silence is a no.
+- **A yes is to an amount.** If the price rises after it, even by a penny, the run stops. A lower price goes ahead.
+- **Wrong tries count per run, not per question.** Otherwise a refresh would allow endless guessing; the first version did, and a test caught it.
+- **The servers listen on this computer only, and act only for our own pages.** Before this, anyone on the same network, or possibly a website open in the browser, could have started a paid run.
+- **Steps still write to shared state,** changing the plan of 2026-12-29: rebuilding from the log didn't need them to return results.

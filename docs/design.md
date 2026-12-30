@@ -490,8 +490,6 @@ feeds the Analyst the same recorded quotes twice.
 - **Shops abroad** — the catalogue converts prices and doesn't say so. Both live
   runs on 2026-12-29 chose a shop that charges in another currency. Consider
   preferring shops that sell in the shopper's own.
-- **Who counts as human** — approvals need a credential agents never hold, yet
-  the project has no user accounts by design.
 - **Final total** — in `human` mode shipping and tax are set at the store, after
   the Guardian has ruled on the item price. The catalogue gives shipping
   estimates, but not for every item, and some look wrong for the public (one was

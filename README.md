@@ -121,7 +121,8 @@ change that.
 
 ### Try a run
 
-Runs need an `ANTHROPIC_API_KEY` in `.env`, and each costs a few pence. Start one
+Runs need an `ANTHROPIC_API_KEY` in `.env`, and each costs a few pence. Set
+`APPROVER_PASSCODE` too, or a purchase that needs a person's yes just stops. Start one
 at `http://localhost:3000`, or from the command line:
 
 ```bash
