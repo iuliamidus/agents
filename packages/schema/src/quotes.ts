@@ -45,6 +45,9 @@ export const Quote = z.object({
   availability: Availability,
   product_url: HttpsUrl.nullable(),
   checkout_url: HttpsUrl.nullable(),
+  // The shop's own picture, for a person to look at. No agent is shown it. Quotes
+  // saved before 2026-12-30 don't have one.
+  image_url: HttpsUrl.nullable().default(null),
   // When the source answered, never when we stored it.
   fetched_at: z.string().datetime(),
 });

@@ -17,6 +17,7 @@ export function aListing(
     availability: "in_stock",
     product_url: "https://knitwear.example/p/jumper",
     checkout_url: "https://knitwear.example/buy/1:1",
+    image_url: null,
     fetched_at: "2026-12-28T10:00:00.000Z",
     ...rest,
   };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventSchemas, validateEvent } from "./index";
+import { Quote, eventSchemas, validateEvent } from "./index";
 
 // Envelope fields every valid sample below shares.
 const base = { run_id: "run_1", seq: 0, ts: "2026-07-20T10:00:00.000Z" };
@@ -18,6 +18,7 @@ const quote = {
   availability: "in_stock",
   product_url: "https://acme.example/p/1",
   checkout_url: "https://acme.example/buy/1:1",
+  image_url: "https://cdn.example/kettle.jpg",
   fetched_at: "2026-07-20T09:59:00.000Z",
 };
 const action = {
@@ -379,5 +380,19 @@ describe("validateEvent", () => {
       expect(Array.isArray(result.event.payload.alternatives_rejected)).toBe(true);
       expect(result.event.actor).toBe("analyst");
     }
+  });
+});
+
+describe("a quote's picture", () => {
+  it("is null on quotes saved before there were any", () => {
+    const { image_url, ...old } = quote;
+    expect(Quote.parse(old).image_url).toBeNull();
+  });
+
+  it("must be an https link", () => {
+    expect(Quote.safeParse({ ...quote, image_url: "https://cdn.example/a.jpg" }).success).toBe(
+      true,
+    );
+    expect(Quote.safeParse({ ...quote, image_url: "data:image/svg+xml,x" }).success).toBe(false);
   });
 });

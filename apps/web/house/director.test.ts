@@ -35,6 +35,7 @@ const quote = (i: number) => ({
   availability: "in_stock" as const,
   product_url: null,
   checkout_url: null,
+  image_url: null,
   fetched_at: TS,
 });
 const action = {
