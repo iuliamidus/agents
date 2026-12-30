@@ -29,14 +29,17 @@ export const CARDS = 4;
 
 export type Move = Generator<void, void, void>;
 type Arms = "idle" | "carry" | "reachR" | "reachL" | "up" | "wave";
-const ARM_ANGLES: Record<Arms, [left: number, right: number]> = {
-  idle: [12, -12],
-  carry: [-42, 42],
-  reachR: [-42, -88],
-  reachL: [88, 42],
-  up: [150, -150],
-  wave: [12, -150],
+type Pose = [left: number, right: number, leftElbow: number, rightElbow: number];
+const ARM_ANGLES: Record<Arms, Pose> = {
+  idle: [9, -9, -14, 14],
+  carry: [16, -16, -66, 66],
+  reachR: [-30, -72, -34, -14],
+  reachL: [72, 30, 14, 34],
+  up: [150, -150, 12, -12],
+  wave: [9, -142, -14, -22],
 };
+/** How high above the floor a doll's hands hold something. */
+const HANDS = 74;
 
 export interface Doll {
   x: number;
@@ -46,9 +49,13 @@ export interface Doll {
   hop: number;
   jump: number;
   tilt: number;
+  /** Swing of the legs, in degrees: one goes this way and the other goes back. */
+  stride: number;
   arms: Arms;
   left: number;
   right: number;
+  leftElbow: number;
+  rightElbow: number;
   held: boolean;
   falling: boolean;
   riding: boolean;
@@ -138,9 +145,12 @@ export class Stage {
           hop: 0,
           jump: 0,
           tilt: 0,
+          stride: 0,
           arms: "idle",
-          left: 12,
-          right: -12,
+          left: 9,
+          right: -9,
+          leftElbow: -14,
+          rightElbow: 14,
           held: false,
           falling: false,
           riding: false,
@@ -179,7 +189,7 @@ export class Stage {
       if (!prop.by) continue;
       const d = this.dolls[prop.by];
       prop.x = d.x + d.look * 5;
-      prop.y = d.y - 30 - d.hop - d.jump;
+      prop.y = d.y - HANDS - d.hop - d.jump;
     }
   }
 
@@ -189,10 +199,15 @@ export class Stage {
       const d = this.dolls[name];
       const carrying = Object.values(this.props).some((p) => p.on && p.by === name);
       const arms = d.arms !== "idle" ? d.arms : d.held ? "up" : carrying ? "carry" : "idle";
-      const [left, right] = ARM_ANGLES[arms];
+      const [left, right, leftElbow, rightElbow] = ARM_ANGLES[arms];
       const k = still ? 1 : Math.min(1, dt * 12);
-      d.left += (left - d.left) * k;
-      d.right += (right + (arms === "wave" && !still ? Math.sin(now * 9) * 10 : 0) - d.right) * k;
+      // Free arms swing against the legs.
+      const swing = arms === "idle" ? d.stride * 0.6 : 0;
+      d.leftElbow += (leftElbow - d.leftElbow) * k;
+      d.rightElbow += (rightElbow - d.rightElbow) * k;
+      d.left += (left - swing - d.left) * k;
+      const wave = arms === "wave" && !still ? Math.sin(now * 9) * 10 : 0;
+      d.right += (right + swing + wave - d.right) * k;
       if (d.held) d.tilt = still ? 0 : Math.sin(now * 8) * 6;
     }
   }
@@ -233,11 +248,13 @@ export class Stage {
       const dir = Math.sign(x - d.x);
       d.look = dir;
       d.x += dir * Math.min(Math.abs(x - d.x), 205 * this.dt);
-      step += this.dt * 12;
-      d.hop = Math.abs(Math.sin(step)) * 6;
-      d.tilt = Math.sin(step) * 4;
+      step += this.dt * 9;
+      d.stride = Math.sin(step) * 15;
+      d.hop = Math.abs(Math.cos(step)) * 1.6;
+      d.tilt = dir * 1.5;
       yield;
     }
+    d.stride = 0;
     if (!d.held) {
       d.hop = 0;
       d.tilt = 0;
@@ -335,7 +352,7 @@ export class Stage {
     giver.arms = right ? "reachR" : "reachL";
     taker.arms = right ? "reachL" : "reachR";
     yield* this.wait(280);
-    yield* this.toss(prop, taker.x, taker.y - 30, 18);
+    yield* this.toss(prop, taker.x, taker.y - HANDS, 12);
     this.props[prop].by = to;
     giver.arms = "idle";
     taker.arms = "idle";
@@ -377,7 +394,7 @@ export class Stage {
         yield* stage.tween(1050, (p) => {
           const scout = stage.dolls.scout;
           plane.x = 1460 + (scout.x + 4 - 1460) * p;
-          plane.y = top + (scout.y - 52 - top) * p * p - Math.sin(p * Math.PI) * 24;
+          plane.y = top + (scout.y - HANDS - 12 - top) * p * p - Math.sin(p * Math.PI) * 24;
           plane.turn = Math.sin(p * Math.PI * 2) * 14 - 8;
         });
         stage.planes[slot] = null;
@@ -398,7 +415,7 @@ export class Stage {
     const d = this.dolls[name];
     this.aside(
       (function* (): Move {
-        const card: Flying = { x: d.x, y: d.y - 60, turn: 0 };
+        const card: Flying = { x: d.x, y: d.y - 100, turn: 0 };
         stage.cards[slot] = card;
         const start = { ...card };
         const mouth = FLOORS[Math.min(d.floor, 2)]! - 142;
@@ -435,7 +452,6 @@ export class Stage {
     if (!d.held) return;
     let floor = FLOORS.findIndex((y) => y >= d.y - 8);
     if (floor < 0) floor = 3;
-    if (floor === 0) d.x = clamp(d.x, 330, 1050);
     if (Math.abs(d.x - LIFT_X) < 46) d.x = d.x < LIFT_X ? 630 : 750;
     d.held = false;
     d.falling = true;

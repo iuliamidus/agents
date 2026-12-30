@@ -53,7 +53,7 @@ function Run({ id }: { id: string }) {
         </span>
       </header>
       {asked && (
-        <div className="mt-6 max-w-md rounded bg-[#f7efe3] p-6">
+        <div className="mt-6 max-w-md rounded bg-[#fffaf3] p-6">
           <ApprovalCard key={asked.payload.approval_id} asked={asked} events={events} />
         </div>
       )}

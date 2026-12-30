@@ -32,11 +32,11 @@ function* atTheDoor(stage: Stage): Move {
 
 const beats: Beats = {
   *"run.created"(stage, { payload }) {
-    Object.assign(stage.props.letter, { on: true, by: null, x: 1190, y: 600 });
+    Object.assign(stage.props.letter, { on: true, by: null, x: 1190, y: 571 });
     yield* stage.tween(350, (p) => {
       stage.door = p;
     });
-    yield* stage.toss("letter", 1050, 615, 14);
+    yield* stage.toss("letter", 1050, 571, 14);
     stage.take("guardian", "letter");
     yield* stage.tween(350, (p) => {
       stage.door = 1 - p;
@@ -204,11 +204,11 @@ const beats: Beats = {
 
   *"treasurer.payment_authorized"(stage, { payload }) {
     yield* stage.goTo("treasurer", 2, 1236);
-    yield* stage.toss("coin", 1300, 585, 24);
+    yield* stage.toss("coin", 1300, 548, 24);
     stage.putAway("coin");
-    Object.assign(stage.props.parcel, { on: true, by: null, x: 1300, y: 582 });
+    Object.assign(stage.props.parcel, { on: true, by: null, x: 1300, y: 536 });
     yield* stage.wait(300);
-    yield* stage.toss("parcel", 1240, 615, 26);
+    yield* stage.toss("parcel", 1240, 571, 26);
     stage.take("treasurer", "parcel");
     yield* stage.speak(
       "treasurer",

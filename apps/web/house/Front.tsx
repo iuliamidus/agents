@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Facade } from "./art/Scenery";
+import { Facade } from "./art/Facade";
 import styles from "./house.module.css";
 
 /** The front of the house, as two hinged halves. Shut on the home page, opens on a run. */

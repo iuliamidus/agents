@@ -14,9 +14,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { Backdrop } from "./Backdrop";
 import { Front, centreOnDoor } from "./Front";
-import { Doll, Portrait } from "./art/Doll";
-import { Defs, Scenery } from "./art/Scenery";
+import { Doll, ELBOW_Y, Portrait, SHOULDER } from "./art/Doll";
+import { GILT, INK, SHELL } from "./art/draw";
 import { Director } from "./director";
 import styles from "./house.module.css";
 import {
@@ -29,9 +30,6 @@ import {
   Stage,
   WORLD,
 } from "./stage";
-
-const INK = "#1d1526";
-const GILT = "url(#gilt)";
 
 const CAST: Record<DollName, { name: string; job: string; never: string }> = {
   scout: {
@@ -62,7 +60,7 @@ const CAST: Record<DollName, { name: string; job: string; never: string }> = {
 };
 
 const LIGHT: Record<RuleVerdict | "off", string> = {
-  off: "#3a3046",
+  off: "#564a5c",
   pass: "#8fd694",
   warn: "#f3d06b",
   needs_approval: "#f0913a",
@@ -70,37 +68,31 @@ const LIGHT: Record<RuleVerdict | "off", string> = {
   not_applicable: "#8f869b",
 };
 
-const ROOM_ART: Record<
-  Room,
-  { shape: string; lamp: [x: number, y: number]; shade: string; label: string }
-> = {
+const ROOM_ART: Record<Room, { shape: string; lamp: [x: number, y: number]; label: string }> = {
   attic: {
-    shape: "M268 285 L334 112 H650 V285 Z M730 112 H1046 L1112 285 H730 Z",
-    lamp: [690, 114],
-    shade: "#7c2f3a",
-    label: "Attic",
+    shape: "M250 117 H650 V285 H250 Z M730 117 H1130 V285 H730 Z",
+    lamp: [492, 127],
+    label: "Lookout",
   },
-  study: { shape: "M250 297 H650 V465 H250 Z", lamp: [510, 302], shade: "#b98330", label: "Study" },
-  hall: { shape: "M730 297 H1130 V465 H730 Z", lamp: [952, 302], shade: "#23493d", label: "Hall" },
+  study: { shape: "M250 297 H650 V465 H250 Z", lamp: [510, 307], label: "Study" },
+  hall: { shape: "M730 297 H1130 V465 H730 Z", lamp: [930, 307], label: "Hall" },
   counting: {
     shape: "M250 477 H650 V645 H250 Z",
-    lamp: [528, 482],
-    shade: "#7c2f3a",
+    lamp: [528, 487],
     label: "Counting room",
   },
   porch: {
     shape: "M730 477 H1130 V645 H730 Z",
-    lamp: [926, 482],
-    shade: "#b98330",
+    lamp: [926, 487],
     label: "Front hall",
   },
 };
 
 function Lamp({ room, dark, onSwitch }: { room: Room; dark: boolean; onSwitch: () => void }) {
-  const { lamp, shade, label } = ROOM_ART[room];
-  // The attic lamp hangs beside the lift, not in front of it.
-  const x = room === "attic" ? 606 : lamp[0];
-  const y = lamp[1];
+  const {
+    lamp: [x, y],
+    label,
+  } = ROOM_ART[room];
   return (
     // biome-ignore lint/a11y/useSemanticElements: an HTML button can't sit inside an SVG drawing
     <g
@@ -116,15 +108,19 @@ function Lamp({ room, dark, onSwitch }: { room: Room; dark: boolean; onSwitch: (
         onSwitch();
       }}
     >
-      <rect x={x - 24} y={y} width="48" height="46" fill="transparent" />
-      <path d={`M${x} ${y} V${y + 15}`} stroke={INK} strokeWidth="1.5" />
-      {!dark && <circle cx={x} cy={y + 29} r="30" fill="url(#halo)" />}
-      <ellipse cx={x} cy={y + 29} rx="6" ry="4" fill={dark ? "#5a4f63" : "#fff1c4"} />
+      <rect x={x - 24} y={y - 8} width="48" height="46" fill="transparent" />
+      {!dark && <circle cx={x} cy={y + 14} r="34" fill="url(#halo)" />}
+      <path d={`M${x} ${y - 1} V${y + 4}`} stroke={INK} strokeWidth="1.5" />
       <path
-        d={`M${x - 16} ${y + 29} Q${x - 13} ${y + 15} ${x} ${y + 14} Q${x + 13} ${y + 15} ${x + 16} ${y + 29} Z`}
-        fill={shade}
+        d={`M${x - 19} ${y + 16} Q${x - 16} ${y + 3} ${x} ${y + 2} Q${x + 16} ${y + 3} ${x + 19} ${y + 16} Z`}
+        fill={dark ? "#b08a5e" : "#f0c98c"}
       />
-      <path d={`M${x - 16} ${y + 29} H${x + 16}`} stroke={GILT} strokeWidth="1.5" />
+      <path
+        d={`M${x - 19} ${y + 16} Q${x - 16} ${y + 3} ${x} ${y + 2} Q${x + 16} ${y + 3} ${x + 19} ${y + 16} Z`}
+        fill="url(#rattan)"
+        opacity=".6"
+      />
+      <ellipse cx={x} cy={y + 16} rx="17" ry="2.6" fill={dark ? "#7a6250" : "#fff4cf"} />
     </g>
   );
 }
@@ -132,16 +128,16 @@ function Lamp({ room, dark, onSwitch }: { room: Room; dark: boolean; onSwitch: (
 const PROP_ART: Record<Exclude<PropName, "crate" | "tag">, ReactNode> = {
   letter: (
     <>
-      <rect x="-18" y="-12" width="36" height="24" fill="#f3e8d8" />
+      <rect x="-18" y="-12" width="36" height="24" fill="#fff6ea" />
       <path d="M-18 -12 L0 3 L18 -12" fill="none" stroke="#a89680" strokeWidth="1.5" />
-      <circle cy="2" r="4" fill="#94434a" />
+      <circle cy="2" r="4" fill="#e2614f" />
     </>
   ),
   link: (
     <>
       <rect x="-18" y="-12" width="36" height="24" fill={GILT} />
       <path d="M-18 -12 L0 3 L18 -12" fill="none" stroke="#7a5520" strokeWidth="1.5" />
-      <circle cy="2" r="4" fill="#1c5a47" />
+      <circle cy="2" r="4" fill="#2a9a98" />
     </>
   ),
   coin: (
@@ -165,6 +161,20 @@ const PROP_ART: Record<Exclude<PropName, "crate" | "tag">, ReactNode> = {
     </>
   ),
 };
+
+/** Where each arm turns: broad shoulders are further out. */
+const joints = Object.fromEntries(
+  DOLLS.map((name) => {
+    const x = SHOULDER.x + (name === "guardian" ? 1.6 : 0);
+    return [
+      name,
+      [
+        ["left", -x],
+        ["right", x],
+      ],
+    ];
+  }),
+) as Record<DollName, [side: "left" | "right", x: number][]>;
 
 const AWAY = "translate(-900 -900)";
 
@@ -232,9 +242,14 @@ function useShow(events: readonly Event[], opened: boolean) {
           `body_${name}`,
           `translate(0 ${(-d.hop - d.jump).toFixed(1)}) rotate(${d.tilt.toFixed(1)})`,
         );
-        move(`face_${name}`, `translate(${d.look * 4} 0)`);
-        move(`left_${name}`, `rotate(${d.left.toFixed(1)} -16.5 -47)`);
-        move(`right_${name}`, `rotate(${d.right.toFixed(1)} 16.5 -47)`);
+        move(`face_${name}`, `translate(${d.look * 1.7} 0)`);
+        for (const [side, x] of joints[name]) {
+          const [arm, elbow] = side === "left" ? [d.left, d.leftElbow] : [d.right, d.rightElbow];
+          const leg = side === "left" ? d.stride : -d.stride;
+          move(`${side}_${name}`, `rotate(${arm.toFixed(1)} ${x} ${SHOULDER.y})`);
+          move(`${side}fore_${name}`, `rotate(${elbow.toFixed(1)} ${x} ${ELBOW_Y})`);
+          move(`${side}leg_${name}`, `rotate(${leg.toFixed(1)} 0 -68)`);
+        }
       }
       for (const name of PROPS) {
         const p = stage.props[name];
@@ -245,7 +260,7 @@ function useShow(events: readonly Event[], opened: boolean) {
       );
       stage.cards.forEach((c, i) => move(`card_${i}`, c ? `translate(${c.x} ${c.y})` : AWAY));
       move("lift", `translate(0 ${stage.lift.y})`);
-      parts.get("rope")?.setAttribute("y2", String(stage.lift.y - 124));
+      parts.get("rope")?.setAttribute("y2", String(stage.lift.y - 160));
       move("door", `translate(1144 0) scale(${0.1 + 0.9 * stage.door} 1)`);
       move("phone", `rotate(${stage.ringing && !still ? Math.sin(now * 45) * 8 : 0} 860 402)`);
 
@@ -254,7 +269,7 @@ function useShow(events: readonly Event[], opened: boolean) {
       if (bubble && speaker) {
         const x = (speaker.x / WORLD.width) * 100;
         bubble.style.left = `${Math.max(12, Math.min(88, x))}%`;
-        bubble.style.top = `${((speaker.y - 124) / WORLD.height) * 100}%`;
+        bubble.style.top = `${((speaker.y - 148) / WORLD.height) * 100}%`;
       }
       // On a narrow screen the house is wider than the window: follow the talk.
       if (scroller && controls.current.playing && scroller.scrollWidth > scroller.clientWidth + 4) {
@@ -393,6 +408,7 @@ export function House({
     <div ref={root} className={styles.house}>
       <div data-scroller className={styles.scroller}>
         <div className={styles.world}>
+          <Backdrop />
           <svg
             ref={svg}
             viewBox={`0 0 ${WORLD.width} ${WORLD.height}`}
@@ -400,14 +416,11 @@ export function House({
             data-scene
             // biome-ignore lint/a11y/useSemanticElements: a fieldset can't be an SVG drawing
             role="group"
-            aria-label="A doll’s house, open at the front. Five wooden dolls act out the run. The same events are listed in the log."
+            aria-label="A beach house, open at the front. Five dolls act out the run. The same events are listed in the log."
             onPointerMove={drag}
             onPointerUp={release}
             onPointerCancel={release}
           >
-            <Defs />
-            <Scenery />
-
             {view.pins.map((pin, i) => (
               <g
                 key={pin.id}
@@ -418,9 +431,9 @@ export function House({
                 <rect
                   width="38"
                   height="35"
-                  fill={pin.state === "chosen" ? "#f3d06b" : "#f3e8d8"}
+                  fill={pin.state === "chosen" ? "#ffd27a" : "#fff6ea"}
                 />
-                <circle cx="19" cy="4" r="2.2" fill="#94434a" />
+                <circle cx="19" cy="4" r="2.2" fill="#e2614f" />
                 <text
                   x="19"
                   y="23"
@@ -436,7 +449,7 @@ export function House({
 
             <g transform="translate(386 494)">
               <rect width="98" height="46" fill={GILT} />
-              <rect x="5" y="5" width="88" height="36" fill="#f3e8d8" />
+              <rect x="5" y="5" width="88" height="36" fill="#fff6ea" />
               <text
                 x="49"
                 y="30"
@@ -453,9 +466,9 @@ export function House({
               // biome-ignore lint/suspicious/noArrayIndexKey: seven fixed lamps, never reordered
               <g key={i}>
                 {verdict && (
-                  <circle cx={974 + i * 19.4} cy="506" r="13" fill={LIGHT[verdict]} opacity=".28" />
+                  <circle cx={974 + i * 19.4} cy="494" r="10" fill={LIGHT[verdict]} opacity=".28" />
                 )}
-                <circle cx={974 + i * 19.4} cy="506" r="6" fill={LIGHT[verdict ?? "off"]} />
+                <circle cx={974 + i * 19.4} cy="494" r="5" fill={LIGHT[verdict ?? "off"]} />
               </g>
             ))}
 
@@ -492,17 +505,17 @@ export function House({
             <line
               data-part="rope"
               x1="690"
-              y1="112"
+              y1="117"
               x2="690"
               y2="521"
               stroke={GILT}
               strokeWidth="2"
             />
             <g data-part="lift" transform="translate(0 645)">
-              <path d="M656 0 V-112 Q690 -136 724 -112 V0 Z" fill="#4b2f3f" />
-              <path d="M656 0 V-112 Q690 -136 724 -112 V0 Z" fill="url(#pool)" />
+              <path d="M656 0 V-134 Q690 -164 724 -134 V0 Z" fill="#8a5f4c" />
+              <path d="M656 0 V-134 Q690 -164 724 -134 V0 Z" fill="url(#pool)" />
               <path
-                d="M656 0 V-112 Q690 -136 724 -112 V0"
+                d="M656 0 V-134 Q690 -164 724 -134 V0"
                 fill="none"
                 stroke={GILT}
                 strokeWidth="3"
@@ -531,14 +544,10 @@ export function House({
             ))}
 
             <g data-part="door" transform="translate(1144 0) scale(.1 1)">
-              <rect y="521" width="68" height="124" fill="#1c5a47" />
-              <path
-                d="M8 531 H30 V573 H8 Z M38 531 H60 V573 H38 Z M8 588 H30 V634 H8 Z M38 588 H60 V634 H38 Z"
-                fill="none"
-                stroke="#0c3024"
-                strokeWidth="2.5"
-              />
-              <circle cx="60" cy="581" r="3.5" fill={GILT} />
+              <rect y="500" width="72" height="145" fill="#2a9a98" />
+              <rect y="500" width="72" height="145" fill="url(#cloth)" />
+              <path d="M9 511 H63 V634 H9 Z" fill="none" stroke="#15595c" strokeWidth="2.5" />
+              <path d="M56 562 v22" stroke={GILT} strokeWidth="4" strokeLinecap="round" />
             </g>
 
             {DOLLS.map((name) => (
@@ -548,7 +557,8 @@ export function House({
                 className={styles.doll}
                 onPointerDown={(e) => grab(name, e)}
               >
-                <ellipse cy="-1" rx="28" ry="5" fill={INK} opacity=".45" />
+                <ellipse cx="4" cy="-1" rx="25" ry="5" fill="url(#contact)" />
+                <rect x="-20" y="-144" width="40" height="146" fill="transparent" />
                 <g data-part={`body_${name}`}>
                   <Doll name={name} />
                 </g>
@@ -576,7 +586,7 @@ export function House({
                 </text>
               </g>
               <g data-part="prop_tag" transform={AWAY}>
-                <path d="M-26 0 L-16 -12 H28 V12 H-16 Z" fill="#f3e8d8" stroke="#a89680" />
+                <path d="M-26 0 L-16 -12 H28 V12 H-16 Z" fill="#fff6ea" stroke="#a89680" />
                 <circle cx="-16" r="3" fill={GILT} />
                 <text x="8" y="4.5" textAnchor="middle" fontSize="12" fontWeight="700" fill={INK}>
                   {view.tag}
@@ -592,8 +602,8 @@ export function House({
               {stage.cards.map((_, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: a fixed pool of cards
                 <g key={i} data-part={`card_${i}`} transform={AWAY}>
-                  <rect x="-9" y="-6" width="18" height="12" fill="#f3e8d8" />
-                  <path d="M-5 -1 H5 M-5 3 H2" stroke="#94434a" strokeWidth="1.5" />
+                  <rect x="-9" y="-6" width="18" height="12" fill="#fff6ea" />
+                  <path d="M-5 -1 H5 M-5 3 H2" stroke="#e2614f" strokeWidth="1.5" />
                 </g>
               ))}
               {ROOMS.map((room) => (
@@ -601,7 +611,7 @@ export function House({
                   <path d={ROOM_ART[room].shape} fill="url(#corners)" />
                   <path
                     d={ROOM_ART[room].shape}
-                    fill="#0f0a1c"
+                    fill="#1c1830"
                     className={styles.light}
                     opacity={dark[room] ? 0.7 : 0}
                   />

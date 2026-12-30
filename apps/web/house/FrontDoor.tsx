@@ -4,10 +4,9 @@ import { REGIONS, type Region, type RunMode } from "@openhouse/schema";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Backdrop } from "./Backdrop";
 import { Front, centreOnDoor } from "./Front";
-import { Defs, Scenery } from "./art/Scenery";
 import styles from "./house.module.css";
-import { WORLD } from "./stage";
 
 // The home page: the same house in the same place as on a run's page, with the
 // front shut. A request is posted through the door, and the run's page opens it.
@@ -76,14 +75,7 @@ export function FrontDoor() {
     <main className={styles.house}>
       <div ref={scroller} data-scroller className={styles.scroller}>
         <div className={styles.world}>
-          <svg
-            aria-hidden="true"
-            viewBox={`0 0 ${WORLD.width} ${WORLD.height}`}
-            className={styles.scene}
-          >
-            <Defs />
-            <Scenery />
-          </svg>
+          <Backdrop />
           <Front opened={false} />
           <svg
             aria-hidden="true"
@@ -92,7 +84,7 @@ export function FrontDoor() {
           >
             <rect x="-18" y="-12" width="36" height="24" fill="#f3e8d8" />
             <path d="M-18 -12 L0 3 L18 -12" fill="none" stroke="#a89680" strokeWidth="1.5" />
-            <circle cy="2" r="4" fill="#94434a" />
+            <circle cy="2" r="4" fill="#e2614f" />
           </svg>
         </div>
       </div>

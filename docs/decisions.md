@@ -296,3 +296,10 @@ Decided and documented; not built yet. This is W3b.
 - **A live run hurries when it falls behind,** up to 2.4 times normal pace, and slows down again once level. Replays keep their own pace. When the run is over but the dolls aren't, there is a "Skip to the end" button.
 - **The Analyst thinks at medium effort instead of high, and writes one sentence per rejected item.** Reading the brief went from high to low. Models are unchanged.
 - **Not measured yet:** no new run was made, so neither the time saved nor the quality of the shorter reasons has been checked. Read `analyst.decided` in the next run before relying on it. If the reasons got worse, put `EFFORT.analyst` back to high first.
+
+### A beach house, and dolls instead of toys (2026-12-30)
+
+- **The house is now a Californian beach house at sunset, and the wooden toys are fashion dolls:** about seven heads tall, with faces, set hair, and joints at the shoulder, elbow and hip. All drawn for this project. The brief rules out other companies' dolls, names and look, so there is no pink dream house and no wordmark that resembles one.
+- **Still SVG, still no new dependency.** "More realistic" comes from one light direction (the sun, low on the left), contact shadows, sheen on vinyl and cloth, and views of the sea. It is an illustration, not a photograph. Photographic dolls would need generated pictures or 3D, and 3D libraries are banned.
+- **The rooms, the scenes and the events they need did not change.** Only the drawing, and how the dolls hold and pass things.
+- **Everything that stands still is its own layer,** painted once instead of every frame. Measured in Chrome at twice normal resolution, on the same drawing: about 56 ms of paint and raster work per second, against 121 as one drawing. Both ran at 60 frames a second on this Mac, so the gain is for slower machines and batteries.

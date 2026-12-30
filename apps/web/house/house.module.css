@@ -1,13 +1,13 @@
 .house {
-  --ink: #1d1526;
-  --paper: #f7efe3;
-  --gilt: #e3bd6e;
+  --ink: #23303a;
+  --paper: #fffaf3;
+  --gilt: #ffb68a;
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
   overflow: hidden;
-  background: #1a1322;
+  background: #0e3440;
   color: var(--ink);
   font-family: var(--font-body), sans-serif;
 }
@@ -22,13 +22,14 @@
   scrollbar-width: none;
   /* The same sky, pavement and earth as the drawing, for screens wider than it. */
   background: linear-gradient(
-    #16283f,
-    #3b5672 34.1%,
-    #b98a8b 60.7%,
-    #eeb98f 75.88%,
-    #6c6673 75.88% 77.53%,
-    #2c1f33 77.53%,
-    #1a1322
+    #2f6f97,
+    #7fb3bf 21.3%,
+    #f3d3a6 38.8%,
+    #ee8468 62%,
+    #2b8390 62% 70.6%,
+    #efd2a8 70.6% 77%,
+    #b07f5b 77%,
+    #6e4a3b
   );
 }
 .world {
@@ -46,6 +47,9 @@
   height: 100%;
   overflow: visible;
   user-select: none;
+}
+.backdrop {
+  will-change: transform;
 }
 .doll {
   cursor: grab;
@@ -103,7 +107,7 @@
   translate: -50% -100%;
   border-radius: 4px;
   background: var(--paper);
-  box-shadow: 0 10px 28px rgb(13 8 22 / 0.45);
+  box-shadow: 0 10px 28px rgb(20 34 44 / 0.45);
   font-size: 16px;
   font-weight: 500;
   line-height: 1.35;
@@ -143,7 +147,7 @@
   padding: 24px 26px;
   border-radius: 4px;
   background: var(--paper);
-  box-shadow: 0 24px 60px rgb(13 8 22 / 0.5);
+  box-shadow: 0 24px 60px rgb(20 34 44 / 0.5);
   font-size: 15px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -190,12 +194,12 @@
 .lines li,
 .rules li {
   padding: 8px 0;
-  border-top: 1px solid rgb(29 21 38 / 0.14);
+  border-top: 1px solid rgb(35 48 58 / 0.14);
   overflow-wrap: anywhere;
 }
 .lines small {
   display: block;
-  color: #6a5b70;
+  color: #546570;
   font-size: 13px;
 }
 .rules li {
@@ -207,7 +211,7 @@
   width: 11px;
   height: 11px;
   margin-top: 6px;
-  border: 1px solid rgb(29 21 38 / 0.35);
+  border: 1px solid rgb(35 48 58 / 0.35);
   border-radius: 50%;
 }
 .rules b {
@@ -265,31 +269,31 @@
   align-content: center;
   align-items: end;
   padding: 14px 28px 18px;
-  background: #1a1322;
+  background: #0e3440;
   color: var(--paper);
 }
 .request label {
   display: grid;
   gap: 2px;
-  color: #cbbfcf;
+  color: #b9d3d6;
   font-size: 14px;
 }
 .request :is(input, select) {
   min-height: 48px;
   color: var(--paper);
-  border-bottom: 1px solid #7b6a86;
+  border-bottom: 1px solid #5d8791;
 }
 .request input {
   font-family: var(--font-display), serif;
   font-size: 24px;
 }
 .request input::placeholder {
-  color: #9a8ba3;
+  color: #93b3b8;
   opacity: 1;
 }
 .request select {
   padding-right: 8px;
-  background: #1a1322;
+  background: #0e3440;
   font-size: 16px;
 }
 .request button {
@@ -303,7 +307,7 @@
 .request p {
   grid-column: 1 / -1;
   min-height: 21px;
-  color: #cbbfcf;
+  color: #b9d3d6;
   font-size: 14px;
 }
 .request p[role="alert"] {
@@ -316,7 +320,7 @@
   gap: 14px 40px;
   align-items: center;
   padding: 14px 28px 18px;
-  background: #1a1322;
+  background: #0e3440;
   color: var(--paper);
 }
 .story h1 {
@@ -329,7 +333,7 @@
 }
 .story p {
   margin-top: 5px;
-  color: #cbbfcf;
+  color: #b9d3d6;
   font-size: 15px;
   line-height: 1.4;
 }
@@ -349,7 +353,7 @@
   white-space: nowrap;
 }
 .transport button[aria-pressed="true"] {
-  background: #3d2f49;
+  background: #1f5260;
 }
 .transport .primary {
   background: var(--gilt);
@@ -361,7 +365,7 @@
   height: 44px;
   margin-left: 8px;
   appearance: none;
-  background: linear-gradient(90deg, var(--gilt) var(--at), #4a3a55 var(--at)) center / 100% 3px
+  background: linear-gradient(90deg, var(--gilt) var(--at), #2f5f6b var(--at)) center / 100% 3px
     no-repeat;
   cursor: pointer;
 }
@@ -437,13 +441,22 @@
   .world {
     min-width: 0;
     width: auto;
-    height: 480px;
+    height: 440px;
   }
   .scroller {
     display: flex;
+    /* Clear sky behind the title, above the roof. */
+    padding-top: 48px;
   }
   .world {
     flex: none;
+  }
+  .transport {
+    flex-wrap: wrap;
+  }
+  .transport input {
+    flex-basis: 100%;
+    margin-left: 0;
   }
   .dock {
     grid-template-columns: minmax(0, 1fr);
