@@ -116,6 +116,8 @@ pnpm dev
 ```
 
 The server listens on `http://localhost:3001` by default (`PORT` to override).
+Both servers accept connections from this computer only; `.env.example` says how to
+change that.
 
 ### Try a run
 

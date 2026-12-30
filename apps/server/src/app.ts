@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { ownPagesOnly, webOriginsFrom } from "./access.js";
 import { createAcpRoutes } from "./acp/routes.js";
 import type { LlmClient } from "./agents/llm.js";
 import { createRunRoutes } from "./agents/routes.js";
@@ -18,6 +19,8 @@ export interface AppDeps {
   sources?: LiveSources;
   // Defaults to the fake handler so local runs and tests work without secrets.
   payments?: PaymentHandler;
+  /** Where our own pages are served from. Other sites may not start anything. */
+  webOrigins?: string[];
 }
 
 // Build the Hono app from its dependencies. Kept dependency-injected (db,
@@ -29,8 +32,10 @@ export function createApp({
   llm = null,
   tokens = tokenSourceFromEnv(),
   sources = liveSources(),
+  webOrigins = webOriginsFrom({}),
 }: AppDeps): Hono {
   const app = new Hono();
+  app.use("*", ownPagesOnly(webOrigins));
 
   app.get("/healthz", (c) => c.json({ ok: true }));
 

@@ -7,6 +7,7 @@ import "./preflight.js";
 import { flushTracing, tracingEnabled } from "./observability/instrumentation.js";
 
 import { serve } from "@hono/node-server";
+import { hostFrom, webOriginsFrom } from "./access.js";
 import { closeAbandonedRuns } from "./agents/abandoned.js";
 import { llmFromEnv } from "./agents/llm.js";
 import { createApp } from "./app.js";
@@ -25,7 +26,7 @@ const payments = stripeHandlerFromEnv() ?? undefined;
 const llm = llmFromEnv();
 
 const db = createDb();
-const app = createApp({ db, payments, llm });
+const app = createApp({ db, payments, llm, webOrigins: webOriginsFrom(process.env) });
 
 // Now, and every minute after: a run that died just before a restart only counts
 // as abandoned once it has been silent for a while.
@@ -41,7 +42,7 @@ void sweep();
 setInterval(() => void sweep(), 60_000).unref();
 
 const port = Number(process.env.PORT ?? 3001);
-serve({ fetch: app.fetch, port }, ({ port }) => {
+serve({ fetch: app.fetch, port, hostname: hostFrom(process.env) }, ({ port }) => {
   console.log(`server listening on http://localhost:${port}`);
   console.log(
     `  payments: ${payments?.id ?? "fake"} · agents: ${llm ? "ready" : "disabled (no ANTHROPIC_API_KEY)"} · tracing: ${tracingEnabled ? "on" : "off"}`,
