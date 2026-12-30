@@ -196,7 +196,7 @@ const ApprovalDenied = defineEvent("approval.denied", "human", {
 
 // ── Treasurer: checkout execution ────────────────────────────────────────────
 
-// The chosen quote against the shop's own page, before anyone pays. A catalogue
+// The chosen quote against what the shop itself says, before anyone pays. A catalogue
 // can hand us a converted price without saying so, and the shop will charge its
 // own. `unknown` means we could not tell, which is not the same as a match.
 const TreasurerStoreChecked = defineEvent("treasurer.store_checked", "treasurer", {
@@ -206,6 +206,9 @@ const TreasurerStoreChecked = defineEvent("treasurer.store_checked", "treasurer"
   store_price: Money.nullable(),
   result: StoreCheckResult,
   detail: z.string(),
+  // The shop's own name for this exact size or colour, which a catalogue can leave
+  // out. Null when it didn't say, and on runs from before 2026-12-30.
+  variant: z.string().nullable().default(null),
 });
 
 const TreasurerCheckoutCreated = defineEvent("treasurer.checkout_created", "treasurer", {

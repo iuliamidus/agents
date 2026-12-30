@@ -48,6 +48,9 @@ export const Quote = z.object({
   // The shop's own picture, for a person to look at. No agent is shown it. Quotes
   // saved before 2026-12-30 don't have one.
   image_url: HttpsUrl.nullable().default(null),
+  // Whether the shop posts from the shopper's own country. From abroad, postage and
+  // import charges can be extra. Null when we can't tell.
+  ships_from_home: z.boolean().nullable().default(null),
   // When the source answered, never when we stored it.
   fetched_at: z.string().datetime(),
 });

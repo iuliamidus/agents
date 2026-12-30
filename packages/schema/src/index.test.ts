@@ -19,6 +19,7 @@ const quote = {
   product_url: "https://acme.example/p/1",
   checkout_url: "https://acme.example/buy/1:1",
   image_url: "https://cdn.example/kettle.jpg",
+  ships_from_home: null,
   fetched_at: "2026-07-20T09:59:00.000Z",
 };
 const action = {
@@ -210,6 +211,7 @@ const samples: Record<string, unknown> = {
       store_price: { amount_minor: 5899, currency: "EUR" },
       result: "currency_differs",
       detail: "the shop charges in EUR",
+      variant: "4 cup",
     },
   },
   "treasurer.checkout_created": {
@@ -384,9 +386,9 @@ describe("validateEvent", () => {
 });
 
 describe("a quote's picture", () => {
-  it("is null on quotes saved before there were any", () => {
-    const { image_url, ...old } = quote;
-    expect(Quote.parse(old).image_url).toBeNull();
+  it("is null on quotes saved before there were any, as is where it ships from", () => {
+    const { image_url, ships_from_home, ...old } = quote;
+    expect(Quote.parse(old)).toMatchObject({ image_url: null, ships_from_home: null });
   });
 
   it("must be an https link", () => {

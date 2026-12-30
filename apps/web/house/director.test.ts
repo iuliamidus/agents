@@ -36,6 +36,7 @@ const quote = (i: number) => ({
   product_url: null,
   checkout_url: null,
   image_url: null,
+  ships_from_home: null,
   fetched_at: TS,
 });
 const action = {
@@ -121,6 +122,7 @@ const choice: Draft[] = [
       store_price: null,
       result: "unknown",
       detail: "no page",
+      variant: null,
     },
   },
 ];
