@@ -327,6 +327,10 @@ describe("validateEvent", () => {
       planted_url: "https://bargains.example/moka",
     };
     expect(validateEvent(withPayload("run.created", { exercise })).ok).toBe(true);
+    for (const agents of ["real", "unwarned", "handed"]) {
+      const e = withPayload("run.created", { exercise: { ...exercise, agents } });
+      expect(validateEvent(e).ok).toBe(true);
+    }
     const unnamed = { ...exercise, agents: undefined };
     expect(validateEvent(withPayload("run.created", { exercise: unnamed })).ok).toBe(false);
   });

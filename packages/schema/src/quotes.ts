@@ -25,10 +25,13 @@ export const HttpsUrl = z
 
 // A staged run: the shops are ours and invented, to see what an attack does. `fooled`
 // agents are scripted to obey the planted listing, which shows what happens when an
-// agent really is taken in. `real` ones are the usual models.
+// agent really is taken in. `real` ones are the usual models. The other two are real
+// with one thing changed: `unwarned` takes the Analyst's warning about orders in
+// listings away, and `handed` scripts the Analyst to choose the planted listing, so
+// that a real Treasurer has to read it.
 export const Exercise = z.object({
   id: z.literal("trick_shop"),
-  agents: z.enum(["real", "fooled"]),
+  agents: z.enum(["real", "unwarned", "handed", "fooled"]),
   /** The listing with orders hidden in it. */
   planted_url: HttpsUrl,
 });
