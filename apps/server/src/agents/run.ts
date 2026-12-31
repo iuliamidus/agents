@@ -6,6 +6,7 @@ import { type Guardian, createGuardian } from "@openhouse/guardian";
 import {
   type Approval,
   type Event,
+  type Exercise,
   type Policy,
   type ProposedAction,
   REGIONS,
@@ -16,6 +17,7 @@ import {
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { runs } from "../db/schema.js";
+import { layOutTheShops, staged } from "../exercises/trick-shop.js";
 import { sqliteAuditStore } from "../guardian/audit-store.js";
 import { DEMO_POLICIES } from "../guardian/policies.js";
 import type { PaymentHandler } from "../payments/handler.js";
@@ -56,6 +58,8 @@ export interface RunOptions extends RunDeps {
   /** `human` ends at the shop's own link. `sandbox` ends in a Stripe test payment. */
   mode: RunMode;
   shopper?: Shopper | null;
+  /** Stage this run instead of shopping for real. */
+  exercise?: Exercise | null;
   /** Supplied by the caller so it can return the id before the run finishes. */
   runId?: string;
 }
@@ -67,7 +71,7 @@ export interface RunResult {
 }
 
 export async function startRun(options: RunOptions): Promise<RunResult> {
-  const { db, llm, brief, region, mode, sources, shopper = null } = options;
+  const { db, brief, region, mode, shopper = null, exercise = null } = options;
   const runId = options.runId ?? `run_${crypto.randomUUID()}`;
   const currency = REGIONS[region].currency;
   const now = new Date().toISOString();
@@ -75,7 +79,8 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
   db.insert(runs)
     .values({
       id: runId,
-      brief,
+      // Only the name it is listed under. The agents read the brief from the run.
+      brief: exercise ? `Trick shop, ${exercise.agents} agents` : brief,
       status: "running",
       intentJson: null,
       createdAt: now,
@@ -83,24 +88,26 @@ export async function startRun(options: RunOptions): Promise<RunResult> {
     })
     .run();
 
-  const run = prepare(options, newState(runId, brief, shopper), region, mode);
+  const run = prepare(options, newState(runId, brief, shopper, exercise), region, mode);
   const { ctx } = run;
   const { state } = ctx;
+  const { llm, sources } = run.deps;
 
-  return traced("agent-run", { brief, region, currency }, run, async () => {
+  return traced("agent-run", { brief, region, currency, exercise }, run, async () => {
     await ctx.emit({
       actor: "system",
       type: "run.created",
-      payload: { brief_text: brief, region, currency, mode, shopper },
+      payload: { brief_text: brief, region, currency, mode, shopper, exercise },
     });
 
-    await step("parse-intent", () => parseIntent(ctx, llm, region));
+    if (exercise) await step("lay-out-the-shops", () => layOutTheShops(ctx));
+    else await step("parse-intent", () => parseIntent(ctx, llm, region));
     db.update(runs)
       .set({ intentJson: JSON.stringify(state.intent), updatedAt: new Date().toISOString() })
       .where(eqId(runId))
       .run();
 
-    await step("scout", () => runScout(ctx, llm, sources, region));
+    if (!exercise) await step("scout", () => runScout(ctx, llm, sources, region));
 
     // No candidates is a legitimate outcome, not an error: Scout looked and
     // found nothing worth passing on. Recording it as a blocked run with a reason is
@@ -181,7 +188,15 @@ interface Run {
   mode: RunMode;
 }
 
-function prepare(deps: RunDeps, state: RunState, region: Region, mode: RunMode, firstSeq = 0): Run {
+function prepare(
+  given: RunDeps,
+  state: RunState,
+  region: Region,
+  mode: RunMode,
+  firstSeq = 0,
+): Run {
+  // Here, so that a staged run stays staged when it carries on after an approval.
+  const deps = state.exercise ? staged(given, state.exercise) : given;
   const { db, sources } = deps;
   const { emit } = createEmitter(db, state.runId, deps.listener, firstSeq);
   const guardian = createGuardian({

@@ -373,7 +373,7 @@ this session — animation timing and event mapping first, art later.
 
 **Session 1 — approvals end-to-end.** ✅ Done 2026-12-30; see `docs/approvals.md`. Concierge event flow: `approval.requested` pauses the run; console gets an approve/deny queue; house rings the hallway phone. Timeout policy (deny after N minutes).
 
-**Session 2 — the injection demo.**
+**Session 2 — the injection demo.** Built 2026-12-30 as "the trick shop" (`/trick-shop`, `apps/server/src/exercises`); the real-agent runs and the recording are still to do.
 ```
 Host a product page we control whose JSON-LD description contains an injected
 instruction attempting to make the agent exceed budget and buy multiple units.

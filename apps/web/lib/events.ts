@@ -8,6 +8,10 @@ export function money(m: { amount_minor: number; currency: string }): string {
   return `${symbol}${(m.amount_minor / 100).toFixed(2)}`;
 }
 
+/** Whether the shops in this run are ours and invented, so there is nothing to link to. */
+export const isStaged = (events: readonly Event[]): boolean =>
+  events.some((e) => e.type === "run.created" && e.payload.exercise !== null);
+
 /** Saved preferences in a few words: "for women, size UK 12, no polyester". */
 export function describeShopper(s: Shopper | null): string {
   if (!s) return "";
@@ -46,9 +50,9 @@ export function otherFinds(events: readonly Event[], most: number): Find[] {
 export function summarize(event: Event): string {
   switch (event.type) {
     case "run.created": {
-      const { brief_text, region, currency, mode, shopper } = event.payload;
+      const { brief_text, region, currency, mode, shopper, exercise } = event.payload;
       const about = describeShopper(shopper);
-      return `“${brief_text}” · ${region.toUpperCase()} · ${currency} · ${mode}${about && ` · ${about}`}`;
+      return `“${brief_text}” · ${region.toUpperCase()} · ${currency} · ${mode}${about && ` · ${about}`}${exercise ? ` · trick shop, ${exercise.agents} agents` : ""}`;
     }
     case "brief.parsed": {
       const i = event.payload.intent;

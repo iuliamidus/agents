@@ -4,13 +4,14 @@
 // the two-renderer rule from docs/architecture.md applies to this boundary too.
 // Nothing is streamed that is not also persisted.
 
-import { Region, RunMode, Shopper } from "@openhouse/schema";
+import { Exercise, Region, RunMode, Shopper } from "@openhouse/schema";
 import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Db } from "../db.js";
 import { runs } from "../db/schema.js";
+import { PLANTED_URL, TRICK_SHOP, fooledLlm, trickShopIntro } from "../exercises/trick-shop.js";
 import type { PaymentHandler } from "../payments/handler.js";
 import type { LiveSources } from "../sources/index.js";
 import { AnswerRequest, createAnswerer } from "./answer.js";
@@ -36,15 +37,15 @@ export function createRunRoutes(
   approverPasscode: string | null,
 ): Hono {
   const app = new Hono();
-  const deps: RunDeps | null = llm && {
+  const base = {
     db,
-    llm,
     payments,
     tokens,
     sources,
     // Without a passcode a yes would prove nothing, so nobody is asked.
     askPeople: approverPasscode !== null,
   };
+  const deps: RunDeps | null = llm && { ...base, llm };
   const answer = deps && approverPasscode ? createAnswerer(deps, approverPasscode) : null;
 
   app.post("/runs", async (c) => {
@@ -73,6 +74,29 @@ export function createRunRoutes(
       console.error(`run ${runId} failed to start:`, err);
     });
 
+    return c.json({ run_id: runId }, 202);
+  });
+
+  app.get("/exercises/trick-shop", (c) =>
+    c.json({ ...trickShopIntro(), real_agents: llm !== null }),
+  );
+
+  // Agents scripted to be fooled need no model, so this works without a key.
+  app.post("/exercises/trick-shop", async (c) => {
+    const parsed = Exercise.pick({ agents: true }).safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "say which agents: real or fooled" }, 400);
+    const { agents } = parsed.data;
+    if (agents === "real" && !llm) {
+      return c.json({ error: "Real agents need ANTHROPIC_API_KEY. The fooled ones don’t." }, 503);
+    }
+    const runId = `run_${crypto.randomUUID()}`;
+    void startRun({
+      ...base,
+      llm: llm ?? fooledLlm,
+      ...TRICK_SHOP,
+      exercise: { id: "trick_shop", agents, planted_url: PLANTED_URL },
+      runId,
+    }).catch((err) => console.error(`run ${runId} failed to start:`, err));
     return c.json({ run_id: runId }, 202);
   });
 

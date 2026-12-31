@@ -1,5 +1,6 @@
 "use client";
 
+import { isStaged } from "@/lib/events";
 import type { Event } from "@openhouse/schema";
 import { useState } from "react";
 import styles from "./approval.module.css";
@@ -38,7 +39,7 @@ export function ProductCard({
         {chosen.title}
       </p>
       {variant && <p className={styles.variant}>{variant}</p>}
-      {chosen.url && (
+      {chosen.url && !isStaged(events) && (
         <a href={chosen.url} target="_blank" rel="noopener noreferrer" className={styles.shop}>
           See it at {new URL(chosen.url).hostname.replace(/^www\./, "")}
         </a>

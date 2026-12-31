@@ -1,6 +1,6 @@
 "use client";
 
-import { type Find, money, otherFinds } from "@/lib/events";
+import { type Find, isStaged, money, otherFinds } from "@/lib/events";
 import type { Event } from "@openhouse/schema";
 import { useState } from "react";
 import styles from "./finds.module.css";
@@ -21,14 +21,14 @@ export function OtherFinds({ events, open }: { events: readonly Event[]; open: b
       <p>Prices are from when we looked. We haven’t checked these with the shops.</p>
       <ol>
         {finds.map((f) => (
-          <Item key={f.quote_id} find={f} />
+          <Item key={f.quote_id} find={f} linked={!isStaged(events)} />
         ))}
       </ol>
     </details>
   );
 }
 
-function Item({ find: { quote, title, price, reason } }: { find: Find }) {
+function Item({ find: { quote, title, price, reason }, linked }: { find: Find; linked: boolean }) {
   const [broken, setBroken] = useState(false);
   return (
     <li>
@@ -45,7 +45,7 @@ function Item({ find: { quote, title, price, reason } }: { find: Find }) {
         )}
       </span>
       <div>
-        {quote?.product_url ? (
+        {linked && quote?.product_url ? (
           <a href={quote.product_url} target="_blank" rel="noopener noreferrer">
             {title}
           </a>

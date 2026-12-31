@@ -4,7 +4,8 @@ import { ApprovalCard, openQuestion } from "@/app/runs/[id]/ApprovalCard";
 import { DecisionCard, HandoffCard } from "@/app/runs/[id]/EventLog";
 import { OtherFinds } from "@/app/runs/[id]/OtherFinds";
 import { ProductCard } from "@/app/runs/[id]/ProductCard";
-import { money, summarize } from "@/lib/events";
+import { TrickCard } from "@/app/runs/[id]/TrickCard";
+import { isStaged, money, summarize } from "@/lib/events";
 import type { Event, RuleVerdict } from "@openhouse/schema";
 import {
   type CSSProperties,
@@ -783,6 +784,9 @@ function Lines({ events, empty }: { events: Event[]; empty: string }) {
 }
 
 function Ending({ events }: { events: Event[] }) {
+  // The purchase is beside the point of a staged run, and its shops don't exist.
+  if (isStaged(events) && events.at(-1)?.type.startsWith("run."))
+    return <TrickCard events={events} />;
   const handoff = events.find((e) => e.type === "treasurer.checkout_handed_off");
   const check = events.find((e) => e.type === "treasurer.store_checked");
   const last = events.at(-1);

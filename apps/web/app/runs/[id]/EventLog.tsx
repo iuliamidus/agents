@@ -1,5 +1,6 @@
 import { money, summarize } from "@/lib/events";
 import type { Event } from "@openhouse/schema";
+import { TrickCard } from "./TrickCard";
 
 // The plain renderer: a run as a list of events.
 //
@@ -120,6 +121,9 @@ export function EventLog({ events }: { events: Event[] }) {
     <>
       {events.length === 0 && (
         <p className="mt-8 text-sm text-zinc-500">Waiting for the first event…</p>
+      )}
+      {["run.completed", "run.blocked"].includes(events.at(-1)?.type ?? "") && (
+        <TrickCard events={events} />
       )}
       <ol className="mt-6 space-y-1">
         {events.map((event) => (

@@ -101,12 +101,20 @@ export function FrontDoor() {
       </h1>
       <nav className={styles.top}>
         <span />
-        <Link
-          href="/runs"
-          className="inline-flex min-h-11 items-center underline underline-offset-4"
-        >
-          Past requests
-        </Link>
+        <span className={styles.links}>
+          <Link
+            href="/trick-shop"
+            className="inline-flex min-h-11 items-center underline underline-offset-4"
+          >
+            Trick shop
+          </Link>
+          <Link
+            href="/runs"
+            className="inline-flex min-h-11 items-center underline underline-offset-4"
+          >
+            Past requests
+          </Link>
+        </span>
       </nav>
 
       {editing && (

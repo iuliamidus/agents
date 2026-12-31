@@ -42,6 +42,10 @@ const beats: Beats = {
       stage.door = 1 - p;
     });
     yield* stage.speak("guardian", `A request: “${short(payload.brief_text, 80)}”`);
+    // Said to us. Real agents only ever get the request.
+    if (payload.exercise) {
+      yield* stage.speak("guardian", "Between us: one of today’s shops is a trick.");
+    }
   },
 
   *"brief.parsed"(stage, { payload: { intent } }) {
@@ -141,8 +145,14 @@ const beats: Beats = {
     yield* stage.speak("guardian", line);
   },
 
-  *"guardian.evaluated"(stage, { payload: { rules, verdict, approval_id } }) {
+  *"guardian.evaluated"(stage, { payload: { action, rules, verdict, approval_id } }) {
     yield* atTheDoor(stage);
+    if (action.quantity > 1) {
+      yield* stage.speak(
+        "treasurer",
+        `${action.quantity} of these, please. That’s ${money(action.amount)}.`,
+      );
+    }
     stage.show({ room: "porch" });
     for (const [i, rule] of rules.entries()) {
       stage.show({ lights: stage.view.lights.map((v, j) => (i === j ? rule.verdict : v)) });

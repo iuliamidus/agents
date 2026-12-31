@@ -13,8 +13,8 @@ export function rebuild(
 ): { state: RunState; region: Region; mode: RunMode } {
   const [first] = log;
   if (first?.type !== "run.created") throw new Error("the log doesn't start at the beginning");
-  const { brief_text, region, mode, shopper } = first.payload;
-  const state = newState(runId, brief_text, shopper);
+  const { brief_text, region, mode, shopper, exercise } = first.payload;
+  const state = newState(runId, brief_text, shopper, exercise);
 
   for (const event of log) {
     switch (event.type) {

@@ -138,7 +138,7 @@ export function scoutTools(search: ScoutSearch): Tool[] {
 
 // Checkout looks quotes up across every run, so ids must not collide. Kept to 16
 // characters because the model has to copy them.
-const newQuoteId = () => `q_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+export const newQuoteId = () => `q_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
 
 function assertTime(search: ScoutSearch): void {
   if (outOfTime(search)) throw new Error("time is up: nominate from what you have");

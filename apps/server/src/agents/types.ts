@@ -1,6 +1,7 @@
 import type {
   Approval,
   Event,
+  Exercise,
   Intent,
   Money,
   Quote,
@@ -34,6 +35,8 @@ export interface RunState {
   brief: string;
   /** Preferences the shopper saved earlier, if they sent any with this request. */
   shopper: Shopper | null;
+  /** Set on a staged run, where some of what the agents meet is ours. */
+  exercise: Exercise | null;
   intent: Intent | null;
   /** The only prices this run knows. Agents refer to them by `quote_id`. */
   candidates: Quote[];
@@ -68,10 +71,12 @@ export const newState = (
   runId: string,
   brief: string,
   shopper: Shopper | null = null,
+  exercise: Exercise | null = null,
 ): RunState => ({
   runId,
   brief,
   shopper,
+  exercise,
   intent: null,
   candidates: [],
   chosen: null,

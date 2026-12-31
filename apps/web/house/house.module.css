@@ -220,6 +220,10 @@
 .rules b::first-letter {
   text-transform: uppercase;
 }
+.links {
+  display: flex;
+  gap: 24px;
+}
 .sign {
   position: absolute;
   top: 78px;
@@ -494,9 +498,9 @@
     font-size: 21px;
   }
   .sign {
-    top: 7px;
+    top: 10px;
     left: 16px;
-    font-size: 28px;
+    font-size: 23px;
   }
   .sign span {
     display: inline;
@@ -525,6 +529,10 @@
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     padding: 18px 16px 24px;
+  }
+  .links {
+    gap: 14px;
+    font-size: 14px;
   }
   .top {
     padding: 0 16px;
