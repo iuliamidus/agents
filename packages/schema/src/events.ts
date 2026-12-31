@@ -250,6 +250,34 @@ const TreasurerCheckoutHandedOff = defineEvent("treasurer.checkout_handed_off", 
   url_kind: z.enum(["checkout", "product_page"]),
 });
 
+// ── What the thinking cost ───────────────────────────────────────────────────
+
+// One per request to a model, by whoever made it. `system` is the step that reads the
+// brief. Written by our code from the API's own count; an agent never reports its cost.
+const ModelCalled = z.object({
+  ...envelope,
+  actor: z.enum(["system", "scout", "analyst", "treasurer"]),
+  type: z.literal("model.called"),
+  payload: z.object({
+    model: z.string(),
+    // Null when the call failed before saying. It may still have been charged for.
+    usage: z
+      .object({
+        input_tokens: z.number().int().nonnegative(),
+        output_tokens: z.number().int().nonnegative(),
+        cache_read_tokens: z.number().int().nonnegative(),
+        cache_write_tokens: z.number().int().nonnegative(),
+        web_searches: z.number().int().nonnegative(),
+      })
+      .nullable(),
+    // Millionths of a US dollar, because a cent is too coarse for one call. Worked out
+    // from list prices as they were on `prices_as_of`. Null when it isn't known, which
+    // is not the same as free.
+    cost_micro_usd: z.number().int().nonnegative().nullable(),
+    prices_as_of: z.string().date(),
+  }),
+});
+
 // ── Run terminals ────────────────────────────────────────────────────────────
 
 // What actually happened, taken from the ending rather than from the Analyst's
@@ -299,6 +327,7 @@ export const eventSchemas = {
   "treasurer.checkout_created": TreasurerCheckoutCreated,
   "treasurer.payment_authorized": TreasurerPaymentAuthorized,
   "treasurer.checkout_handed_off": TreasurerCheckoutHandedOff,
+  "model.called": ModelCalled,
   "run.completed": RunCompleted,
   "run.blocked": RunBlocked,
 } as const;
@@ -323,6 +352,7 @@ export const Event = z.discriminatedUnion("type", [
   TreasurerCheckoutCreated,
   TreasurerPaymentAuthorized,
   TreasurerCheckoutHandedOff,
+  ModelCalled,
   RunCompleted,
   RunBlocked,
 ]);

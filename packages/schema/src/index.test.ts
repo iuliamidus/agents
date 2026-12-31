@@ -35,6 +35,23 @@ const action = {
 // One valid, fully-populated sample per registry event. If a new event type is
 // added without a sample here, the "every registry type has a sample" test fails.
 const samples: Record<string, unknown> = {
+  "model.called": {
+    ...base,
+    actor: "analyst",
+    type: "model.called",
+    payload: {
+      model: "claude-opus-5",
+      usage: {
+        input_tokens: 2000,
+        output_tokens: 700,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
+        web_searches: 0,
+      },
+      cost_micro_usd: 27500,
+      prices_as_of: "2026-12-31",
+    },
+  },
   "run.created": {
     ...base,
     actor: "system",
@@ -411,6 +428,14 @@ describe("validateEvent", () => {
       expect(result.event.actor).toBe("analyst");
     }
   });
+});
+
+it("lets a call's cost be unknown, but never negative or part of a millionth", () => {
+  const sample = samples["model.called"] as { payload: object };
+  const costing = (cost_micro_usd: unknown) =>
+    validateEvent({ ...sample, payload: { ...sample.payload, cost_micro_usd } }).ok;
+  expect([null, 0, 12].map(costing)).toEqual([true, true, true]);
+  expect([-1, 0.5, undefined].map(costing)).toEqual([false, false, false]);
 });
 
 describe("a quote's picture", () => {
