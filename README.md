@@ -1,14 +1,18 @@
 # Open House
 
-**A governed agentic-commerce demo.** AI agents shop and pay on your behalf —
-but every action passes through a policy-and-audit gateway (the *Guardian*), and
-every step is emitted as one typed event that drives two synchronized views: a
-playful **dollhouse** and an enterprise **audit console**.
+**AI agents shop for you, in plain sight.** You see every step they take, the
+reason for every choice, and every check made before money can move.
 
-> **Status: early build.** Working today: agents that search live shops (Intent →
-> Scout → Analyst → Treasurer), the Guardian in front of every checkout, ACP
-> checkout on Stripe test mode, and a plain live view of each run. **Next:** the
-> two views, then human approvals.
+Each step is written down as one typed event, and everything on screen is drawn
+from those events: a playful **dollhouse** where the agents act the run out, a
+strip of six steps you can open to see the evidence, and a plain log. A
+policy-and-audit gateway (the *Guardian*) has the last word on every purchase.
+
+> **Status: early build.** Working today: agents that search live shops, the
+> Guardian in front of every checkout, a person's approval when it isn't sure,
+> practice purchases on Stripe test mode, the dollhouse, a downloadable record of
+> each run, and a [trick shop](apps/server/src/exercises/trick-shop.ts) that tries
+> to fool the agents. **Next:** the full audit console, then a hosted demo.
 > See the [plan](docs/plan.md) and
 > [what exists today](docs/architecture.md#implementation-status).
 
@@ -37,7 +41,7 @@ on it. Open House is a working demo of that layer, built around three ideas:
 
 ## How it works
 
-All of this works today, except human approvals and the two finished views.
+All of this works today, except the full console.
 
 ```
 Human brief
@@ -94,7 +98,7 @@ version and verdict) so the audit trail never has a silent gap.
 ```
 apps/
   server/      Hono API: ACP merchant endpoints, SSE stream, agent runtime
-  web/         Next.js: live run view (console + dollhouse planned)
+  web/         Next.js: dollhouse, step strip and log (console planned)
 packages/
   schema/      Zod: the event model, quotes, shared value objects
   guardian/    the OSS policy + audit gateway (standalone)

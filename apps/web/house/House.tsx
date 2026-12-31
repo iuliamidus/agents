@@ -4,8 +4,10 @@ import { ApprovalCard, openQuestion } from "@/app/runs/[id]/ApprovalCard";
 import { DecisionCard, HandoffCard } from "@/app/runs/[id]/EventLog";
 import { OtherFinds } from "@/app/runs/[id]/OtherFinds";
 import { ProductCard } from "@/app/runs/[id]/ProductCard";
+import { DownloadRecord, Entries, StepStrip, Took } from "@/app/runs/[id]/Steps";
 import { TrickCard } from "@/app/runs/[id]/TrickCard";
 import { isStaged, money, summarize } from "@/lib/events";
+import { STEPS, STEP_NAMES, type StepId, runSteps } from "@/lib/steps";
 import type { Event, RuleVerdict } from "@openhouse/schema";
 import {
   type CSSProperties,
@@ -312,7 +314,12 @@ function useShow(events: readonly Event[], opened: boolean) {
   return { root, show, playing, setPlaying, fast, setFast, live };
 }
 
-type Panel = { kind: "doll"; name: DollName } | { kind: "record" } | { kind: "ending" } | null;
+type Panel =
+  | { kind: "doll"; name: DollName }
+  | { kind: "step"; id: StepId }
+  | { kind: "record" }
+  | { kind: "ending" }
+  | null;
 
 export function House({
   events,
@@ -404,6 +411,17 @@ export function House({
       : (stage.lastLine ?? (latest ? summarize(latest) : "The house is opening."));
   const last = events.at(-1);
   const over = last?.type === "run.completed" || last?.type === "run.blocked";
+  // Only what has been acted out so far, so the strip and the dolls agree.
+  const shown = events.slice(0, director.filed);
+  const steps = runSteps(shown);
+  /** Go back to where a step began, and play from there. */
+  function watch(id: StepId) {
+    const first = steps[STEPS.indexOf(id)]?.events[0];
+    if (!first) return;
+    setPanel(null);
+    seek(events.indexOf(first));
+    setPlaying(true);
+  }
   const thinking = opened && !done && !asked && director.filed >= events.length && !view.say;
 
   return (
@@ -649,10 +667,17 @@ export function House({
           <button type="button" className={styles.close} onClick={() => setPanel(null)}>
             Close
           </button>
-          <PanelBody panel={panel} events={events.slice(0, director.filed)} />
+          <PanelBody panel={panel} events={shown} onWatch={watch} />
         </aside>
       ) : null}
 
+      <StepStrip
+        steps={steps}
+        open={panel?.kind === "step" ? panel.id : null}
+        onOpen={(id) =>
+          setPanel(panel?.kind === "step" && panel.id === id ? null : { kind: "step", id })
+        }
+      />
       <footer className={styles.dock}>
         <div className={styles.story}>
           <h1>{brief ?? "Open House"}</h1>
@@ -721,13 +746,27 @@ export function House({
   );
 }
 
-function PanelBody({ panel, events }: { panel: NonNullable<Panel>; events: Event[] }) {
-  if (panel.kind === "ending") return <Ending events={events} />;
+function PanelBody({
+  panel,
+  events,
+  onWatch,
+}: { panel: NonNullable<Panel>; events: Event[]; onWatch: (id: StepId) => void }) {
+  if (panel.kind === "ending") {
+    return (
+      <>
+        <Ending events={events} />
+        <DownloadRecord events={events} />
+      </>
+    );
+  }
+  if (panel.kind === "step") return <StepDetail id={panel.id} events={events} onWatch={onWatch} />;
   if (panel.kind === "record") {
     return (
       <>
         <h2>The record</h2>
-        <Lines
+        <p>Every step is written down as it happens. Open any line to see the exact entry.</p>
+        <DownloadRecord events={events} />
+        <Entries
           events={events}
           empty="Nothing yet. Every step sends a card down the brass tube to here."
         />
@@ -747,39 +786,57 @@ function PanelBody({ panel, events }: { panel: NonNullable<Panel>; events: Event
       <p className={styles.never}>{never}</p>
       {decision && <DecisionCard event={decision} />}
       <h3>In this run</h3>
-      <Lines events={mine} empty="Nothing so far." />
-      {mine.map((e) =>
-        e.type === "guardian.evaluated" ? (
-          <ul key={e.seq} className={styles.rules}>
-            {e.payload.rules.map((r) => (
-              <li key={r.rule}>
-                <i style={{ background: LIGHT[r.verdict] }} />
-                <span>
-                  <b>
-                    {r.rule.replaceAll("_", " ")}: {r.verdict.replaceAll("_", " ")}
-                  </b>
-                  {r.detail}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : null,
-      )}
+      <Entries events={mine} empty="Nothing so far." />
+      <Rules events={mine} />
     </>
   );
 }
 
-function Lines({ events, empty }: { events: Event[]; empty: string }) {
-  if (events.length === 0) return <p>{empty}</p>;
+/** Each rule the Guardian checked, and what it found. The last look, if there were two. */
+function Rules({ events }: { events: Event[] }) {
+  const last = events.findLast((e) => e.type === "guardian.evaluated");
+  if (!last) return null;
   return (
-    <ol className={styles.lines}>
-      {events.map((e) => (
-        <li key={e.seq}>
-          {summarize(e)}
-          <small>{e.type}</small>
+    <ul className={styles.rules}>
+      {last.payload.rules.map((r) => (
+        <li key={r.rule}>
+          <i style={{ background: LIGHT[r.verdict] }} />
+          <span>
+            <b>
+              {r.rule.replaceAll("_", " ")}: {r.verdict.replaceAll("_", " ")}
+            </b>
+            {r.detail}
+          </span>
         </li>
       ))}
-    </ol>
+    </ul>
+  );
+}
+
+function StepDetail({
+  id,
+  events,
+  onWatch,
+}: { id: StepId; events: Event[]; onWatch: (id: StepId) => void }) {
+  const step = runSteps(events)[STEPS.indexOf(id)];
+  if (!step?.events.length) return <p>This step hasn’t happened yet.</p>;
+  const decision = step.events.find(
+    (e) => e.type === "analyst.decided" || e.type === "analyst.declined",
+  );
+  return (
+    <>
+      <h2>{STEP_NAMES[id].title}</h2>
+      <p>{STEP_NAMES[id].does}</p>
+      <p className={styles.never}>{step.result}</p>
+      <Took step={step} />
+      <button type="button" className={styles.clear} onClick={() => onWatch(id)}>
+        Watch this step
+      </button>
+      {decision && <DecisionCard event={decision} />}
+      <Rules events={step.events} />
+      <h3>On the record</h3>
+      <Entries events={step.events} empty="Nothing so far." />
+    </>
   );
 }
 

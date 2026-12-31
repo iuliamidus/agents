@@ -129,6 +129,9 @@ export function FrontDoor() {
       )}
 
       <form onSubmit={send} className={styles.request}>
+        <p className={styles.purpose}>
+          AI agents shop for you, in plain sight. See every step, every reason and every check.
+        </p>
         <label>
           What should we look for?
           <input

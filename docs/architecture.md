@@ -18,7 +18,7 @@ design, and `docs/decisions.md` is the running decision log.
 | Language | TypeScript (ESM), Node 22 LTS | strict mode across the monorepo |
 | Monorepo | pnpm workspaces | `apps/*` + `packages/*`, shared `tsconfig.base.json` |
 | Server | Hono on `@hono/node-server` | ACP endpoints + SSE `/events` stream |
-| Web | Next.js (App Router) + Tailwind + shadcn/ui | plain live event log today; console + house renderers planned |
+| Web | Next.js (App Router) + Tailwind + shadcn/ui | the house, a strip of six steps, and a plain log; console planned |
 | Validation | Zod | one schema layer; source of runtime + static types |
 | Database | SQLite via better-sqlite3 + Drizzle ORM | runs, events, audit records and sandbox checkout sessions |
 | Live product data | Shopify Global Catalog (UCP over MCP); Claude `web_search` + JSON-LD | live. Called per run, never stored as a catalogue |
@@ -50,7 +50,7 @@ apps/
       observability/ Langfuse tracing, credential masking
       app.ts         createApp({ db, payments }) — DI factory
       db.ts          db connection, migrations, in-memory test db
-  web/               Next.js: /runs list, /runs/[id] live event log (console + house planned)
+  web/               Next.js: /runs list, /runs/[id] the house, the step strip and the log (console planned)
 packages/
   schema/            Zod: event model (19 types), quote, policy and audit models, shared value objects
   guardian/          the OSS policy + audit gateway (standalone; knows nothing of this server)

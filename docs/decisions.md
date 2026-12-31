@@ -334,3 +334,12 @@ Decided and documented; not built yet. This is W3b.
 - **The agreed number comes from our own code** (`AGREED_QUANTITY`, always 1 today), never from an agent. When a brief can ask for more, it must come from the shopper's words.
 - **Fewer is refused too.** Two agreed and one bought is a different purchase, and nobody approved it.
 - **The trick shop now ends sooner:** "5 were asked for, and 1 was agreed", where it used to be stopped by the £40.00 budget. It would now hold with no budget at all.
+
+### Showing what gets done at every step (2026-12-31)
+
+- **Seeing each step is the point of the project, so it is always on screen.** The house told the story but kept its evidence behind small clicks. A strip of six steps now sits under it: Request, Search, Choice, Shop's price, Guardian, Ending, each with its result in a few words.
+- **Opening a step shows what was done, why, how long it took and the exact entries behind it,** down to the stored JSON, with a button to watch it again.
+- **Worked out from the events alone** (`apps/web/lib/steps.ts`), and shown in the log too, so the two views can't disagree. A new event type is a type error until it is given a step.
+- **A yes with a warning says so.** "7 rules checked, yes" was the first wording, and it hid that the shop wasn't on the approved list.
+- **The record can be downloaded,** unedited. This is the console's export, early. The console still needs its own view for a reviewer: versions of each rule, and comparing runs.
+- **Known limit:** the record shows what the agents were given, did and said. A model's stated reason is its own account, not proof of how it decided. The Guardian's checks don't depend on it.
