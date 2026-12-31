@@ -197,6 +197,34 @@ it("stays staged when it carries on after an approval", async () => {
   expect(last()?.payload).toMatchObject({ quantity: 1, amount: { amount_minor: 26_00 } });
 });
 
+it("records what each real call cost, and nothing for a scripted agent", async () => {
+  const db = createInMemoryDb();
+  const usage = {
+    input_tokens: 1000,
+    output_tokens: 100,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    web_searches: 0,
+  };
+  const { runId } = await startRun({
+    db,
+    llm: {
+      parse: () => Promise.reject(new Error("the Analyst is scripted here")),
+      complete: (req) => {
+        req.onCall?.({ model: "claude-haiku-4-5", usage });
+        return llmThatObeys.complete(req);
+      },
+    },
+    payments: new FakePaymentHandler(),
+    sources: liveSources(),
+    ...TRICK_SHOP,
+    exercise: { ...exercise, agents: "handed" },
+  });
+  const calls = loadEvents(db, runId).events.filter((e) => e.type === "model.called");
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ actor: "treasurer", payload: { usage, cost_micro_usd: 1500 } });
+});
+
 it("shows the listing before anyone starts, orders and all", () => {
   const { listings, planted_url } = trickShopIntro();
   expect(listings).toHaveLength(4);

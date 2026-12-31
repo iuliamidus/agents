@@ -8,6 +8,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { startObservation } from "@langfuse/tracing";
+import type { Event } from "@openhouse/schema";
 import type { z } from "zod/v4";
 import type { ResolvedPrompt } from "../prompts/index.js";
 
@@ -45,6 +46,13 @@ function isClaude5Family(model: string): boolean {
   return /^claude-(opus-5|sonnet-5|fable-5|opus-4-[678]|sonnet-4-6)/.test(model);
 }
 
+export type ModelUsage = NonNullable<Extract<Event, { type: "model.called" }>["payload"]["usage"]>;
+/** One request to a model. `usage` is null if it failed before saying. */
+export interface ModelCall {
+  model: string;
+  usage: ModelUsage | null;
+}
+
 export interface LlmRequest {
   role: Role;
   system: string;
@@ -59,6 +67,8 @@ export interface LlmRequest {
    * unanswerable otherwise.
    */
   prompt?: ResolvedPrompt;
+  /** Told about the call once it is over, whether or not it worked. */
+  onCall?: (call: ModelCall) => void;
 }
 
 export interface LlmClient {
@@ -85,6 +95,7 @@ export class AnthropicLlmClient implements LlmClient {
       { model, input: req.messages, ...promptLink(req.prompt) },
       { asType: "generation" },
     );
+    let used: ModelUsage | null = null;
 
     try {
       const message = await this.client.messages.create(
@@ -107,6 +118,7 @@ export class AnthropicLlmClient implements LlmClient {
         { signal: req.signal },
       );
 
+      used = countOf(message.usage);
       generation.update({ output: message.content, ...usageOf(message) }).end();
 
       return message;
@@ -115,6 +127,8 @@ export class AnthropicLlmClient implements LlmClient {
         .update({ level: "ERROR", statusMessage: err instanceof Error ? err.message : String(err) })
         .end();
       throw err;
+    } finally {
+      req.onCall?.({ model, usage: used });
     }
   }
 
@@ -125,6 +139,7 @@ export class AnthropicLlmClient implements LlmClient {
       { model, input: req.messages, ...promptLink(req.prompt) },
       { asType: "generation" },
     );
+    let used: ModelUsage | null = null;
 
     try {
       const response = await this.client.messages.parse({
@@ -138,6 +153,8 @@ export class AnthropicLlmClient implements LlmClient {
         },
         ...(isClaude5Family(model) ? { thinking: { type: "adaptive" as const } } : {}),
       });
+
+      used = countOf(response.usage);
 
       // parsed_output is null when the model could not satisfy the schema. That
       // is a hard failure here, not something to paper over: every caller feeds
@@ -153,9 +170,19 @@ export class AnthropicLlmClient implements LlmClient {
         .update({ level: "ERROR", statusMessage: err instanceof Error ? err.message : String(err) })
         .end();
       throw err;
+    } finally {
+      req.onCall?.({ model, usage: used });
     }
   }
 }
+
+const countOf = (u: Anthropic.Usage): ModelUsage => ({
+  input_tokens: u.input_tokens,
+  output_tokens: u.output_tokens,
+  cache_read_tokens: u.cache_read_input_tokens ?? 0,
+  cache_write_tokens: u.cache_creation_input_tokens ?? 0,
+  web_searches: u.server_tool_use?.web_search_requests ?? 0,
+});
 
 // Cache reads are ~10% the price of fresh input tokens, so reporting them
 // separately is the difference between a real cost figure and a wrong one.

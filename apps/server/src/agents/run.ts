@@ -26,6 +26,7 @@ import { askPerson } from "./approvals.js";
 import { type EventListener, createEmitter } from "./emit.js";
 import { checkoutRequest, guardTools } from "./guard.js";
 import type { LlmClient } from "./llm.js";
+import { metered } from "./meter.js";
 import { rebuild } from "./rebuild.js";
 import { parseIntent, runAnalyst, runScout, runTreasurer } from "./roles.js";
 import { checkStore } from "./store-check.js";
@@ -196,9 +197,10 @@ function prepare(
   firstSeq = 0,
 ): Run {
   // Here, so that a staged run stays staged when it carries on after an approval.
-  const deps = state.exercise ? staged(given, state.exercise) : given;
-  const { db, sources } = deps;
-  const { emit } = createEmitter(db, state.runId, deps.listener, firstSeq);
+  const cast = state.exercise ? staged(given, state.exercise) : given;
+  const { db, sources } = cast;
+  const { emit } = createEmitter(db, state.runId, cast.listener, firstSeq);
+  const deps = { ...cast, llm: metered(cast.llm, emit) };
   const guardian = createGuardian({
     policy: deps.policy ?? DEMO_POLICIES[region],
     store: sqliteAuditStore(db),
