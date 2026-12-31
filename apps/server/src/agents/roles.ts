@@ -377,8 +377,10 @@ export async function runTreasurer(
 
     messages.push({ role: "user", content: await runToolCalls(message.content, tools, ctx) });
 
-    // Nothing the model says next could change the outcome.
-    if (ctx.state.stopped || ctx.state.waiting) return;
+    // Nothing the model says next could change the outcome. After a purchase that
+    // matters: a failure here would record a paid order as one that never happened.
+    const { stopped, waiting, ending } = ctx.state;
+    if (stopped || waiting || ending) return;
   }
 
   throw new Error("treasurer did not finish within its turn budget");

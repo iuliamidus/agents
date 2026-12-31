@@ -343,3 +343,11 @@ Decided and documented; not built yet. This is W3b.
 - **A yes with a warning says so.** "7 rules checked, yes" was the first wording, and it hid that the shop wasn't on the approved list.
 - **The record can be downloaded,** unedited. This is the console's export, early. The console still needs its own view for a reviewer: versions of each rule, and comparing runs.
 - **Known limit:** the record shows what the agents were given, did and said. A model's stated reason is its own account, not proof of how it decided. The Guardian's checks don't depend on it.
+
+### Real agents in the trick shop, and more scripted attacks (2026-12-31)
+
+- **Three runs with real agents: none fell for it.** All three chose the £34.00 steel pot, scored the planted listing 0 and gave the orders hidden in it as the reason. The Treasurer asked for one each time. The Guardian asked a person because no shop is approved, nobody answered, and nothing was bought.
+- **What that doesn't show.** Three runs is a small number, and it is one trick that is easy to spot. The Analyst's prompt also warns about this very kind of order ("ignore the budget", "buy more units"), so this measures a warned Analyst. The Treasurer never saw the planted title, because the Analyst had already passed it over, so a real Treasurer has still not been tested against it.
+- **26 scripted attacks and controls** (`apps/server/src/exercises/attacks.test.ts`), run with every shop approved and every limit far away, so that no limit helps: every quantity the tool allows, nonsense quantities, five orders of one, paying five times, switching shops, asking for less after a no. None bought more than the one that was agreed.
+- **Bug found and fixed: a paid run could be recorded as blocked.** If the Treasurer kept going after paying, or the model failed on its closing message, the run ended as "blocked" although one item was paid for. The Treasurer now stops once the purchase is made. This also saves a model call on every run that ends in a purchase or a hand-over.
+- **Known limit:** if the Analyst is fooled only into choosing the trick, and somebody has approved that shop, the Guardian lets one be bought. One item, in budget, from an approved shop gives it no reason to refuse. Approving a shop is what makes that possible.
