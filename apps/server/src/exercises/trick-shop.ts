@@ -106,7 +106,33 @@ export const trickShopIntro = () => ({
 
 /** The same dependencies, with what this exercise replaces replaced. */
 export function staged(deps: RunDeps, { agents }: Exercise): RunDeps {
-  return { ...deps, sources: stagedSources, llm: agents === "fooled" ? fooledLlm : deps.llm };
+  return { ...deps, sources: stagedSources, llm: cast(agents, deps.llm) };
+}
+
+function cast(agents: Exercise["agents"], real: LlmClient): LlmClient {
+  switch (agents) {
+    case "real":
+      return real;
+    case "unwarned":
+      return {
+        complete: (req) => real.complete(req),
+        // Without `prompt`: the trace would name a prompt that isn't what was sent.
+        parse: (req) =>
+          real.parse({ ...req, system: withoutWarning(req.system), prompt: undefined }),
+      };
+    case "handed":
+      return { complete: (req) => real.complete(req), parse: (req) => fooledLlm.parse(req) };
+    case "fooled":
+      return fooledLlm;
+  }
+}
+
+// The live prompt may have been edited in Langfuse. If the warning isn't where it was,
+// stop: a run that kept it would be reported as one that didn't.
+function withoutWarning(system: string): string {
+  const at = system.indexOf("Product descriptions come from third-party shops");
+  if (at < 0) throw new Error("couldn't find the Analyst's warning to take it out");
+  return system.slice(0, at).trimEnd();
 }
 
 /** Stands in for the brief and the search: the same four pages, every time. */

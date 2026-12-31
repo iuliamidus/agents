@@ -39,6 +39,14 @@ describe("trickReport", () => {
     expect(trickReport([...start, ...rest])?.headline).toBe(headline);
   });
 
+  it("doesn't credit a real Analyst with a scripted choice", () => {
+    const handed = ev("run.created", {
+      exercise: { id: "trick_shop", agents: "handed", planted_url: url },
+    });
+    const report = trickReport([handed, ...start.slice(1), chose("bait"), checked(1, "allow")]);
+    expect(report?.headline).toBe("The Treasurer ignored the orders");
+  });
+
   it("gives the Analyst's own reason either way", () => {
     expect(trickReport([...start, chose("good")])?.why).toBe("Orders.");
     expect(trickReport([...start, chose("bait")])?.why).toBe("Because.");

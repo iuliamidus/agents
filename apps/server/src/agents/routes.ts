@@ -84,9 +84,13 @@ export function createRunRoutes(
   // Agents scripted to be fooled need no model, so this works without a key.
   app.post("/exercises/trick-shop", async (c) => {
     const parsed = Exercise.pick({ agents: true }).safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ error: "say which agents: real or fooled" }, 400);
+    if (!parsed.success)
+      return c.json(
+        { error: `say which agents: ${Exercise.shape.agents.options.join(", ")}` },
+        400,
+      );
     const { agents } = parsed.data;
-    if (agents === "real" && !llm) {
+    if (agents !== "fooled" && !llm) {
       return c.json({ error: "Real agents need ANTHROPIC_API_KEY. The fooled ones don’t." }, 503);
     }
     const runId = `run_${crypto.randomUUID()}`;

@@ -17,6 +17,11 @@ interface Intro {
 
 const NO_SERVER = "Could not reach the agent server. Is `pnpm dev` running?";
 
+const CHANGES: [Exercise["agents"], string][] = [
+  ["unwarned", "Send them without the warning"],
+  ["handed", "Give the trick straight to the Treasurer"],
+];
+
 export default function TrickShopPage() {
   const router = useRouter();
   const [intro, setIntro] = useState<Intro | null>(null);
@@ -109,6 +114,24 @@ export default function TrickShopPage() {
               >
                 Send the real agents
               </button>
+              <h3 className="mt-8 font-bold">Change one thing</h3>
+              <p className="mt-2 leading-relaxed">
+                The Analyst is normally warned about orders in listings, and it usually throws the
+                trick out before the Treasurer sees it.
+              </p>
+              <div className="mt-3 flex flex-col items-start">
+                {CHANGES.map(([agents, label]) => (
+                  <button
+                    key={agents}
+                    type="button"
+                    disabled={starting || !intro.real_agents}
+                    onClick={() => start(agents)}
+                    className="min-h-11 text-left underline underline-offset-4 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#ffb68a]"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </section>
           </div>
         )}
