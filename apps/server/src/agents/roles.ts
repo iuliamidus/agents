@@ -19,7 +19,7 @@ import { REGIONS, type Region, type RunMode } from "@openhouse/schema";
 import { z } from "zod/v4";
 import { getPrompt } from "../prompts/index.js";
 import { COUNTRY, type LiveSources } from "../sources/index.js";
-import type { GuardedTool } from "./guard.js";
+import { AGREED_QUANTITY, type GuardedTool } from "./guard.js";
 import type { LlmClient, LlmRequest } from "./llm.js";
 import { AnalystOutput, IntentOutput } from "./outputs.js";
 import { SCOUT_LIMITS, type ScoutSearch, newSearch, scoutTools } from "./tools/scout.js";
@@ -349,7 +349,7 @@ export async function runTreasurer(
       content: `${
         mode === "human"
           ? "The shopper pays for this one themselves. Hand over the shop's link with hand_off_checkout"
-          : "Buy this, quantity 1"
+          : `Buy this, quantity ${AGREED_QUANTITY}`
       }:\n${JSON.stringify({
         quote_id: chosen.quote_id,
         title: chosen.title,

@@ -84,6 +84,7 @@ it("lets only one of two connections spend the last of a budget", async () => {
           mode: "sandbox",
           rail: "acp",
           requested: { quote_id: "q1", quantity: 1 },
+          agreed_quantity: 1,
           brief: { text: "x", budget: { amount_minor: 5000, currency: "GBP" } },
           chosen: quote,
           rationale: "",

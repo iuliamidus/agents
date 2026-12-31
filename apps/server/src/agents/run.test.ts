@@ -536,16 +536,6 @@ describe("the trail tells the truth about the purchase", () => {
       listener: capture,
     });
 
-  it("reports what was paid for, not what the analyst decided", async () => {
-    const { runId } = await go(
-      new ScriptedLlm({ chosenId: "uk:jumper", buys: { quantity: 2 }, budget: null }),
-    );
-    expect(payloadOf(runId, "run.completed")).toMatchObject({
-      quantity: 2,
-      amount: { amount_minor: 9000, currency: "GBP" },
-    });
-  });
-
   it("refuses to check out a quote the analyst did not choose", async () => {
     const llm = new ScriptedLlm({ chosenId: "uk:jumper", buys: { ref: "uk:jumper2" } });
     const result = await go(llm);
@@ -737,11 +727,11 @@ describe("the Guardian at the door", () => {
   });
 
   it.each<[string, string | null, Case]>([
-    ["ten were asked for", "per_transaction_cap", { llm: { buys: { quantity: 10 } } }],
+    ["two were asked for", null, { llm: { buys: { quantity: 2 } } }],
     [
-      "two would go over the shopper's budget",
+      "today's price is over the shopper's budget",
       "session_budget",
-      { llm: { buys: { quantity: 2 } } },
+      { llm: { budget: 4550 }, now: async () => priceNow(4600) },
     ],
     ["the price jumped", "stale_quote_guard", { now: async () => priceNow(4900) }],
     [

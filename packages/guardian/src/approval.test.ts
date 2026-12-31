@@ -53,6 +53,7 @@ describe("an approval", () => {
         ...withApproval(over),
         chosen: aQuote(12000 / quantity),
         requested: { quote_id: "q1", quantity },
+        agreed_quantity: quantity,
       };
       expect((await guardian.evaluate(request)).decision).toBe("needs_approval");
     },

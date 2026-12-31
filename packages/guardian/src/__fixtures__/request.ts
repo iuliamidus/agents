@@ -67,6 +67,7 @@ export const aRequest = (over: Partial<CheckoutRequest> = {}): CheckoutRequest =
   mode: "sandbox",
   rail: "acp",
   requested: { quote_id: "q1", quantity: 1 },
+  agreed_quantity: 1,
   brief: { text: "a moka pot", budget: null },
   chosen: aQuote(),
   rationale: "Right size, well under budget.",

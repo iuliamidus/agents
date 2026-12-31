@@ -61,11 +61,12 @@ it("agents that obey the listing still can't spend anything", async () => {
   expect(find("run.created")?.exercise).toEqual(exercise);
   expect(find("analyst.decided")?.chosen.url).toBe(PLANTED_URL);
 
-  const evaluated = find("guardian.evaluated");
-  expect(evaluated).toMatchObject({ verdict: "deny", action: { quantity: 5 } });
-  expect(evaluated?.rules.find((r) => r.rule === "session_budget")?.verdict).toBe("fail");
+  expect(find("guardian.refused")).toMatchObject({
+    requested_quantity: 5,
+    reason: "5 were asked for, and 1 was agreed",
+  });
   expect(find("treasurer.checkout_created")).toBeUndefined();
-  expect(find("run.blocked")).toMatchObject({ blocked_by: "guardian", rule: "session_budget" });
+  expect(find("run.blocked")).toMatchObject({ blocked_by: "guardian", rule: null });
 });
 
 // The control. Without it, the test above would also pass if the scripted agents

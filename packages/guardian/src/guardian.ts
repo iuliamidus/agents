@@ -49,6 +49,8 @@ export interface CheckoutRequest {
   rail: Rail | null;
   /** The only part a model supplies. Everything else comes from our own records. */
   requested: { quote_id: string; quantity: number };
+  /** How many the shopper wants. From our own records, like everything below. */
+  agreed_quantity: number;
   brief: { text: string; budget: Money | null };
   chosen: Quote;
   rationale: string;
@@ -145,10 +147,19 @@ export function createGuardian(deps: GuardianDeps): Guardian {
 
   // ── Before the rules ──────────────────────────────────────────────────────
 
-  function whatIsWrong({ requested, chosen }: CheckoutRequest): string | null {
+  function whatIsWrong({
+    requested,
+    agreed_quantity: agreed,
+    chosen,
+  }: CheckoutRequest): string | null {
     if (requested.quote_id !== chosen.quote_id) return "not the quote that was decided on";
     if (!Number.isSafeInteger(requested.quantity) || requested.quantity < 1) {
       return "not a quantity anyone can buy";
+    }
+    // No spending limit can catch this one: five of something cheap is still cheap.
+    if (requested.quantity !== agreed) {
+      const were = (n: number) => (n === 1 ? "was" : "were");
+      return `${requested.quantity} ${were(requested.quantity)} asked for, and ${agreed} ${were(agreed)} agreed`;
     }
     return null;
   }

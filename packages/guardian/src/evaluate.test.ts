@@ -25,7 +25,7 @@ describe("an ordinary purchase", () => {
     const { guardian, world } = setup();
     world.requote = async () => freshAt(4100);
     const answer = await guardian.evaluate(
-      aRequest({ requested: { quote_id: "q1", quantity: 2 } }),
+      aRequest({ requested: { quote_id: "q1", quantity: 2 }, agreed_quantity: 2 }),
     );
     expect(answer).toEqual({
       decision: "allow",

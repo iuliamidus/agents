@@ -15,6 +15,12 @@ import type { GuardianRule, Money, RunMode } from "@openhouse/schema";
 import type { Question } from "./approvals.js";
 import type { AgentContext, Tool } from "./types.js";
 
+/**
+ * How many a run is for. A brief can't ask for more yet. When it can, this has to
+ * come from the shopper's words, and never from an agent.
+ */
+export const AGREED_QUANTITY = 1;
+
 /** A tool that opens, pays for or hands over a purchase. Its handler relies on a permit. */
 export interface PaymentTool<I = unknown, O = unknown> extends Tool<I, O> {
   /** What this call asks to buy, or null if it acts on an earlier permission. */
@@ -127,6 +133,7 @@ export function checkoutRequest(
     mode,
     rail: mode === "human" ? null : "acp",
     requested,
+    agreed_quantity: AGREED_QUANTITY,
     brief: { text: state.brief, budget: state.intent?.budget ?? null },
     chosen,
     ...reasons,

@@ -171,8 +171,11 @@ const beats: Beats = {
     yield* stage.speak("guardian", line);
   },
 
-  *"guardian.refused"(stage) {
+  *"guardian.refused"(stage, { payload }) {
     yield* atTheDoor(stage);
+    if (payload.requested_quantity > 1) {
+      yield* stage.speak("treasurer", `${payload.requested_quantity} of these, please.`);
+    }
     stage.dolls.guardian.arms = "up";
     yield* stage.speak("guardian", "That isn’t what was agreed. No.");
     stage.dolls.guardian.arms = "idle";

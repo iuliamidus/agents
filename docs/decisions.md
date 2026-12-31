@@ -326,3 +326,11 @@ Decided and documented; not built yet. This is W3b.
 - **`run.created` carries `exercise`,** so a staged run can't be mistaken for real shopping later. Real agents are never told: that would change what they do.
 
 **Found while building it, not fixed:** no Guardian rule knows how many were wanted. At an approved shop, with no budget stated, five items at £15.00 pass when the shopper wanted one: £75.00 is under every limit. It can't happen today, since no shop is approved and a practice purchase therefore always asks a person. It must be closed before any shop is approved.
+
+### The Guardian checks how many were asked for (2026-12-31)
+
+- **Any quantity other than the agreed one is refused.** This closes the gap found while building the trick shop: five items at £15.00 were under every limit when the shopper wanted one.
+- **It is a check before the seven rules, not an eighth rule.** The rules judge a purchase someone agreed to. This one asks whether it is that purchase at all, like the existing check that it is the quote the Analyst chose. It needs no price, so none is fetched, and it is logged as `guardian.refused`.
+- **The agreed number comes from our own code** (`AGREED_QUANTITY`, always 1 today), never from an agent. When a brief can ask for more, it must come from the shopper's words.
+- **Fewer is refused too.** Two agreed and one bought is a different purchase, and nobody approved it.
+- **The trick shop now ends sooner:** "5 were asked for, and 1 was agreed", where it used to be stopped by the £40.00 budget. It would now hold with no budget at all.
