@@ -32,12 +32,14 @@ export function DecisionCard({
     event.type === "analyst.decided"
       ? {
           rationale: event.payload.rationale,
+          caveat: event.payload.caveat,
           criteria: event.payload.criteria,
           rejected: event.payload.alternatives_rejected,
           label: "alternatives rejected",
         }
       : {
           rationale: event.payload.reason,
+          caveat: null,
           criteria: event.payload.criteria,
           rejected: event.payload.candidates_rejected,
           label: "candidates rejected",
@@ -45,6 +47,11 @@ export function DecisionCard({
   return (
     <div className="mt-2 space-y-3 rounded-md border border-violet-200 bg-violet-50/50 p-4 text-sm dark:border-violet-900 dark:bg-violet-950/30">
       <p className="whitespace-pre-wrap leading-relaxed">{p.rationale}</p>
+      {p.caveat && (
+        <p>
+          <b>Worth knowing:</b> {p.caveat}
+        </p>
+      )}
 
       {p.criteria.length > 0 && (
         <div className="flex flex-wrap gap-1.5">

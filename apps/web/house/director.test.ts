@@ -37,6 +37,7 @@ const quote = (i: number) => ({
   checkout_url: null,
   image_url: null,
   ships_from_home: null,
+  condition: null,
   fetched_at: TS,
 });
 const action = {
@@ -74,7 +75,15 @@ const opening = (finds: number): Draft[] => [
   {
     type: "brief.parsed",
     actor: "system",
-    payload: { intent: { item: "teapot", constraints: [], budget: gbp(3000), preferences: [] } },
+    payload: {
+      intent: {
+        item: "teapot",
+        constraints: [],
+        budget: gbp(3000),
+        preferences: [],
+        condition: null,
+      },
+    },
   },
   {
     type: "scout.source_queried",
@@ -115,6 +124,7 @@ const choice: Draft[] = [
         score: 80,
       },
       rationale: "It pours.",
+      caveat: null,
       criteria: [],
       alternatives_rejected: [],
     },

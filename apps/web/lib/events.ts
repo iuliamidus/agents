@@ -14,10 +14,17 @@ export function money(m: { amount_minor: number; currency: string }): string {
 export const isStaged = (events: readonly Event[]): boolean =>
   events.some((e) => e.type === "run.created" && e.payload.exercise !== null);
 
+export const CONDITION = { new: "new", secondhand: "second-hand" } as const;
+
 /** Saved preferences in a few words: "for women, size UK 12, no polyester". */
 export function describeShopper(s: Shopper | null): string {
   if (!s) return "";
-  return [s.shopping_for && `for ${s.shopping_for}`, s.size && `size ${s.size}`, s.notes]
+  return [
+    s.shopping_for && `for ${s.shopping_for}`,
+    s.size && `size ${s.size}`,
+    s.new_only && "new only",
+    s.notes,
+  ]
     .filter(Boolean)
     .join(", ");
 }
@@ -58,7 +65,7 @@ export function summarize(event: Event): string {
     }
     case "brief.parsed": {
       const i = event.payload.intent;
-      return `item: ${i.item}${i.budget ? ` · budget ${money(i.budget)}` : " · no budget stated"}`;
+      return `item: ${i.item}${i.budget ? ` · budget ${money(i.budget)}` : " · no budget stated"}${i.condition ? ` · ${CONDITION[i.condition]} only` : ""}`;
     }
     case "scout.source_queried":
       return event.payload.error

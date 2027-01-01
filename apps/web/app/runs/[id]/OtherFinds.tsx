@@ -56,6 +56,7 @@ function Item({ find: { quote, title, price, reason }, linked }: { find: Find; l
           {money(price)}
           {quote && ` at ${quote.merchant}`}
           {quote?.availability === "out_of_stock" && ", out of stock"}
+          {quote?.condition === "secondhand" && ", second-hand"}
           {quote?.ships_from_home === false && ", ships from abroad"}
         </p>
         <p>{reason}</p>

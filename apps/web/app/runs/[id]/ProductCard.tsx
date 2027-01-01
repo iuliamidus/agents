@@ -1,6 +1,6 @@
 "use client";
 
-import { isStaged } from "@/lib/events";
+import { CONDITION, isStaged } from "@/lib/events";
 import type { Event } from "@openhouse/schema";
 import { useState } from "react";
 import styles from "./approval.module.css";
@@ -10,7 +10,8 @@ export function ProductCard({
   events,
   quantity = 1,
 }: { events: readonly Event[]; quantity?: number }) {
-  const chosen = events.find((e) => e.type === "analyst.decided")?.payload.chosen;
+  const decision = events.find((e) => e.type === "analyst.decided")?.payload;
+  const chosen = decision?.chosen;
   const quote = events
     .filter((e) => e.type === "scout.candidate_added")
     .find((e) => e.payload.quote.quote_id === chosen?.quote_id)?.payload.quote;
@@ -43,6 +44,18 @@ export function ProductCard({
         <a href={chosen.url} target="_blank" rel="noopener noreferrer" className={styles.shop}>
           See it at {new URL(chosen.url).hostname.replace(/^www\./, "")}
         </a>
+      )}
+      {quote && !isStaged(events) && (
+        <p>
+          {quote.condition
+            ? `Listed as ${CONDITION[quote.condition]}.`
+            : "We don’t know if this is new or second-hand."}
+        </p>
+      )}
+      {decision?.caveat && (
+        <p className={styles.caveat}>
+          <b>Worth knowing:</b> {decision.caveat}
+        </p>
       )}
       {quote?.ships_from_home === false && (
         <p>This shop is abroad, so postage and import charges may be extra.</p>

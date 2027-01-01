@@ -38,7 +38,7 @@ describe("otherFinds", () => {
 
 it("describes saved preferences in a few words", () => {
   expect(describeShopper(null)).toBe("");
-  expect(describeShopper({ shopping_for: "women", size: "UK 12", notes: null })).toBe(
-    "for women, size UK 12",
-  );
+  const saved = { shopping_for: "women", size: "UK 12", notes: null } as const;
+  expect(describeShopper({ ...saved, new_only: false })).toBe("for women, size UK 12");
+  expect(describeShopper({ ...saved, new_only: true })).toBe("for women, size UK 12, new only");
 });

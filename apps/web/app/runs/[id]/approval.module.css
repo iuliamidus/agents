@@ -30,6 +30,12 @@
 .variant {
   font-weight: 700;
 }
+.caveat {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border-left: 3px solid #f0913a;
+  background: #fdf1e3;
+}
 .shop {
   display: inline-flex;
   align-items: center;
