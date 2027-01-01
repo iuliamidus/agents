@@ -32,6 +32,13 @@ export const IntentOutput = z.object({
     .int()
     .nullable()
     .describe("Maximum the shopper will pay, in minor units, or null if none was stated"),
+  // "any" and null differ: "any" overrides a saved "new only", and silence doesn't.
+  condition: z
+    .enum(["new", "secondhand", "any"])
+    .nullable()
+    .describe(
+      "Whether the request itself asks for new or second-hand: 'secondhand' for used, pre-owned or vintage, 'any' if it says either is fine. Null if it doesn't say, which is usual",
+    ),
 });
 export type IntentOutput = z.infer<typeof IntentOutput>;
 
@@ -53,7 +60,13 @@ export const AnalystOutput = z.object({
   rationale: z
     .string()
     .describe(
-      "Why this item, referring to the specific need it meets — or, when declining, what every candidate lacks. Two or three sentences, plus one for any caveat",
+      "Why this item, referring to the specific need it meets — or, when declining, what every candidate lacks. Two or three sentences",
+    ),
+  caveat: z
+    .string()
+    .nullable()
+    .describe(
+      "What the shopper should know before paying for the chosen item, in one plain sentence of at most 25 words: second-hand, condition not stated, something the brief asked for that it lacks or the listing doesn't confirm. It is shown beside the button to pay. Null if there is nothing, or when declining",
     ),
   criteria: z
     .array(z.object({ name: z.string(), weight: z.number() }))

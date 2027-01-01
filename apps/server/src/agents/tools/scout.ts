@@ -3,7 +3,7 @@
 // Every price here was parsed by our code from a source's structured data. The
 // model reads quotes and answers with quote ids, so it has no way to state one.
 
-import type { Money, Quote, Region } from "@openhouse/schema";
+import type { Condition, Money, Quote, Region } from "@openhouse/schema";
 import { z } from "zod/v4";
 import type { LiveSources } from "../../sources/index.js";
 import type { Listing } from "../../sources/listing.js";
@@ -29,6 +29,8 @@ export interface ScoutSearch {
   region: Region;
   currency: string;
   budget: Money | null;
+  /** The only condition this shopper will take, or null for either. */
+  condition: Condition | null;
   startedAt: number;
   quotes: Map<string, Quote>;
   /** Pages web search returned. The only ones Scout may open. */
@@ -39,7 +41,7 @@ export interface ScoutSearch {
 }
 
 export function newSearch(
-  opts: Pick<ScoutSearch, "sources" | "region" | "currency" | "budget">,
+  opts: Pick<ScoutSearch, "sources" | "region" | "currency" | "budget" | "condition">,
 ): ScoutSearch {
   return {
     ...opts,
@@ -68,7 +70,7 @@ export function scoutTools(search: ScoutSearch): Tool[] {
   const catalog: Tool<z.infer<typeof CatalogInput>, unknown> = {
     name: "search_catalog",
     description:
-      "Search live products across many independent Shopify stores. Already limited to the shopper's currency and budget. Shops in the shopper's own country come first, and shops abroad appear only when there are few. Returns quotes.",
+      "Search live products across many independent Shopify stores. Already limited to the shopper's currency and budget, and to new or second-hand if they said which. Shops in the shopper's own country come first, and shops abroad appear only when there are few. Returns quotes.",
     inputSchema: CatalogInput,
     async handler({ query }, ctx) {
       assertTime(search);
@@ -82,6 +84,7 @@ export function scoutTools(search: ScoutSearch): Tool[] {
           region: search.region,
           currency: search.currency,
           maxPriceMinor: search.budget?.amount_minor ?? null,
+          condition: search.condition,
         }),
       );
     },
@@ -179,7 +182,11 @@ async function look(
   // foreign price, and Shopify applies the budget at its own exchange rate.
   const inCurrency = found.filter((l) => l.price.currency === search.currency);
   const max = search.budget?.amount_minor ?? Number.POSITIVE_INFINITY;
-  const usable = inCurrency.filter((l) => l.price.amount_minor <= max);
+  const affordable = inCurrency.filter((l) => l.price.amount_minor <= max);
+  // One that doesn't say stays in, and says so all the way to the shopper. Few shops'
+  // own pages state it, so dropping those would lose most of the web.
+  const wanted = search.condition;
+  const usable = affordable.filter((l) => !wanted || !l.condition || l.condition === wanted);
   await record(usable.length, null);
 
   const quotes = usable.map((listing): Quote => {
@@ -196,8 +203,10 @@ async function look(
       merchant: q.merchant,
       availability: q.availability,
       ships_from_shoppers_country: q.ships_from_home,
+      condition: q.condition ?? "not stated",
     })),
     dropped_wrong_currency: found.length - inCurrency.length,
-    dropped_over_budget: inCurrency.length - usable.length,
+    dropped_over_budget: inCurrency.length - affordable.length,
+    dropped_wrong_condition: affordable.length - usable.length,
   };
 }

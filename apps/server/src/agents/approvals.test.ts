@@ -35,6 +35,7 @@ class Model implements LlmClient {
       chosen_product_id: first,
       score: 90,
       rationale: "It is wool.",
+      caveat: null,
       criteria: [],
       alternatives_rejected: [{ product_id: second, reason: "Thinner.", score: 10 }],
     } as T;

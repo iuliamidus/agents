@@ -2,6 +2,7 @@
 //
 // Docs read before writing this (CLAUDE.md rule 4), and tried live 2026-12-28:
 //   https://shopify.dev/docs/agents/catalog/global-catalog
+// `condition`, the label and the filter, read there and tried live 2027-01-01.
 // `lookup_catalog` read there and tried live 2026-12-29.
 //   https://shopify.dev/docs/agents/catalog/storefront-catalog (one shop; 2026-12-30)
 //
@@ -9,7 +10,7 @@
 // default is Shopify's own example, which is for development: host one before
 // shipping and set OPENHOUSE_AGENT_PROFILE_URL.
 
-import type { Money, Region } from "@openhouse/schema";
+import type { Condition, Money, Region } from "@openhouse/schema";
 import { z } from "zod";
 import { type Listing, hostOf, toListing } from "./listing.js";
 import type { JsonPoster } from "./public-web.js";
@@ -30,6 +31,8 @@ export interface CatalogQuery {
   region: Region;
   currency: string;
   maxPriceMinor: number | null;
+  /** Show only these, or null for both. */
+  condition: Condition | null;
 }
 
 // Pictures, videos and 3D models, mixed. Nothing here is worth losing a product over.
@@ -52,8 +55,15 @@ const Variant = z.object({
   availability: z.object({ available: z.boolean() }).nullish(),
   options: z.array(z.object({ name: z.string(), label: z.string() })).nullish(),
   media: Media,
+  condition: z.array(z.string()).nullish().catch(null),
   seller: z.object({ name: z.string(), url: z.string().nullish() }),
 });
+
+// A label we don't know, or both at once, tells us nothing we could show.
+function conditionIn(labels: string[] | null | undefined): Condition | null {
+  const [only, ...rest] = labels ?? [];
+  return rest.length === 0 && (only === "new" || only === "secondhand") ? only : null;
+}
 
 const Reply = z.object({
   error: z.object({ message: z.string() }).nullish(),
@@ -100,6 +110,7 @@ async function searchFrom(
       ships_to: { country },
       ...(where === "home" ? { ships_from: [{ country }] } : {}),
       available: true,
+      ...(q.condition === null ? {} : { condition: [q.condition] }),
       // The ceiling is applied in USD at Shopify's own rate, so ask for a
       // little more than the budget. Our code does the exact check.
       ...(q.maxPriceMinor === null ? {} : { price: { max: Math.ceil(q.maxPriceMinor * 1.1) } }),
@@ -255,6 +266,7 @@ export function parseCatalogReply(body: unknown, fetchedAt: string): Listing[] {
         product_url: v.url ?? null,
         checkout_url: v.checkout_url ?? null,
         image_url: pictureIn(v.media) ?? pictureIn(product.media),
+        condition: conditionIn(v.condition),
         ships_from_home: null, // the reply doesn't say; the search does
         fetched_at: fetchedAt,
       });

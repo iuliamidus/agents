@@ -160,6 +160,7 @@ it("stays staged when it carries on after an approval", async () => {
         chosen_product_id: first.id,
         score: 90,
         rationale: "The right pot.",
+        caveat: null,
         criteria: [],
         alternatives_rejected: [],
       });

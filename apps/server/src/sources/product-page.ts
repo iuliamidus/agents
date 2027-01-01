@@ -5,7 +5,7 @@
 // gives a range, or several prices without saying what each is for, there is no
 // honest single price, so nothing is reported.
 
-import type { Availability } from "@openhouse/schema";
+import type { Availability, Condition } from "@openhouse/schema";
 import { type Listing, hostOf, toListing } from "./listing.js";
 
 const LD_JSON_RE = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
@@ -52,6 +52,15 @@ function availabilityOf(value: unknown): Availability {
   return "out_of_stock"; // unstated counts as unavailable: we won't promise it
 }
 
+// A shop may say it of the product or of the offer. Refurbished counts as
+// second-hand: someone has owned it. Damaged could be either, so it says nothing.
+function conditionOf(value: unknown): Condition | null {
+  const word = (text(value) ?? "").split("/").pop()?.toLowerCase();
+  if (word === "newcondition") return "new";
+  if (word === "usedcondition" || word === "refurbishedcondition") return "secondhand";
+  return null;
+}
+
 // Published as a link, an ImageObject, or a list of either.
 function pictureOf(product: Node, pageUrl: string): string | null {
   const [first] = asList(product.image);
@@ -63,6 +72,7 @@ interface Offer {
   minor: number;
   currency: string;
   availability: Availability;
+  condition: Condition | null;
   label: string | null;
   sku: string | null;
   url: string | null;
@@ -85,6 +95,7 @@ function offersOf(product: Node): Offer[] {
         minor,
         currency: currency.toUpperCase(),
         availability: availabilityOf(raw.availability),
+        condition: conditionOf(raw.itemCondition ?? product.itemCondition),
         label: text(raw.name),
         sku: text(raw.sku) ?? text(product.sku),
         url: text(raw.url),
@@ -155,6 +166,7 @@ export function listingsFromPage(html: string, pageUrl: string, fetchedAt: strin
         product_url: pageUrl,
         checkout_url: null,
         image_url: pictureOf(product, pageUrl),
+        condition: offer.condition,
         ships_from_home: null,
         fetched_at: fetchedAt,
       });

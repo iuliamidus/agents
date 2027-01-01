@@ -67,6 +67,19 @@ describe("the Shopify catalogue", () => {
     expect(parseCatalogReply(reply({ ...variant, media: "none" }), AT)).toHaveLength(1);
   });
 
+  it.each([
+    [["new"], "new"],
+    [["secondhand"], "secondhand"],
+    [["new", "secondhand"], null],
+    [["refurbished"], null],
+    [[], null],
+    ["new", null],
+    [undefined, null],
+  ])("reads the condition %j as %s", (condition, expected) => {
+    const [found] = parseCatalogReply(reply({ ...variant, condition }), AT);
+    expect(found?.condition).toBe(expected);
+  });
+
   it("skips a malformed variant and drops an unsafe link, keeping the rest", () => {
     const noPrice = { ...variant, price: undefined };
     const badLink = { ...variant, checkout_url: "javascript:alert(1)" };
@@ -92,12 +105,12 @@ describe("the Shopify catalogue", () => {
       return Response.json(reply(variant));
     }) as unknown as typeof fetch;
     await searchShopifyCatalog(
-      { query: "jumper", region: "uk", currency: "GBP", maxPriceMinor: 8000 },
+      { query: "jumper", region: "uk", currency: "GBP", maxPriceMinor: 8000, condition: "new" },
       post,
     );
     expect(JSON.parse(sent).params.arguments.catalog).toMatchObject({
       query: "jumper",
-      filters: { ships_to: { country: "GB" }, price: { max: 8800 } },
+      filters: { ships_to: { country: "GB" }, price: { max: 8800 }, condition: ["new"] },
       context: { address_country: "GB", currency: "GBP" },
     });
   });
@@ -113,10 +126,18 @@ describe("shops in the shopper's own country", () => {
     const asked: unknown[] = [];
     const post = (async (_url: string, init: RequestInit) => {
       const { filters } = JSON.parse(String(init.body)).params.arguments.catalog;
+      // Nobody asked for new or second-hand, so the search mustn't either.
+      expect(filters).not.toHaveProperty("condition");
       asked.push(filters.ships_from ?? "anywhere");
       return Response.json(reply(...(filters.ships_from ? home : anywhere)));
     }) as unknown as typeof fetch;
-    const q = { query: "pot", region: "uk" as const, currency: "GBP", maxPriceMinor: null };
+    const q = {
+      query: "pot",
+      region: "uk" as const,
+      currency: "GBP",
+      maxPriceMinor: null,
+      condition: null,
+    };
     const found = await searchShopifyCatalog(q, post);
     return { asked, found: found.map((l) => [l.variant_ref, l.ships_from_home]) };
   };

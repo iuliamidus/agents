@@ -31,6 +31,7 @@ import type { AgentContext, Tool } from "./types.js";
  * What the shopper saved about themselves, as words for the agents. Which of it
  * matters is judgment (a size means nothing to a moka pot), so the model decides.
  * Undefined when they saved nothing, which leaves the request exactly as typed.
+ * "New only" isn't here: code applies it, so no model is asked to.
  */
 export function savedPreferences(shopper: Shopper | null): string | undefined {
   if (!shopper) return undefined;
@@ -44,6 +45,15 @@ export function savedPreferences(shopper: Shopper | null): string | undefined {
     "The shopper's saved preferences. They cover everything this person buys, so ignore any that make no difference to this item. Where one does matter, as with clothes and shoes, who it is for and the size are hard requirements, and likes and dislikes are preferences. If the request itself says otherwise, the request wins.",
     ...lines,
   ].join("\n");
+}
+
+/**
+ * The request wins, then the saved setting. The model reads the request and this does
+ * the rest, so a saved "new only" can't be lost in the reading.
+ */
+function conditionFor(asked: IntentOutput["condition"], shopper: Shopper | null) {
+  if (asked === "any") return null;
+  return asked ?? (shopper?.new_only ? "new" : null);
 }
 
 // ── Intent ──────────────────────────────────────────────────────────────────
@@ -74,6 +84,7 @@ export async function parseIntent(
     // The model returns an amount; the currency comes from the region, never
     // from the model. It has no business choosing what we settle in.
     budget: out.budget_minor === null ? null : { amount_minor: out.budget_minor, currency },
+    condition: conditionFor(out.condition, shopper),
   };
 
   ctx.state.intent = intent;
@@ -96,7 +107,8 @@ export async function runScout(
   if (!intent) throw new Error("scout ran before the brief was parsed");
 
   const currency = REGIONS[region].currency;
-  const search = newSearch({ sources, region, currency, budget: intent.budget });
+  const { budget, condition } = intent;
+  const search = newSearch({ sources, region, currency, budget, condition });
   const tools = scoutTools(search);
   const webQueries = new Map<string, string>(); // searches still awaiting a result
   const signal = AbortSignal.timeout(SCOUT_LIMITS.totalMs);
@@ -320,6 +332,7 @@ export async function runAnalyst(
         score: out.score,
       },
       rationale: out.rationale,
+      caveat: out.caveat?.trim() || null,
       criteria: out.criteria,
       alternatives_rejected: rejected,
     },
@@ -441,6 +454,7 @@ function forModel(q: Quote) {
     category: q.category,
     availability: q.availability,
     ships_from_shoppers_country: q.ships_from_home,
+    condition: q.condition ?? "not stated",
   };
 }
 

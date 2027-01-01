@@ -58,6 +58,7 @@ function scripted(url: string, turns: Call[][]): LlmClient {
         chosen_product_id: seen.chosen,
         score: 90,
         rationale: "Scripted.",
+        caveat: null,
         criteria: [],
         alternatives_rejected: [],
       });

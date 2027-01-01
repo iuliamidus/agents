@@ -31,6 +31,9 @@ class ScriptedLlm implements LlmClient {
       buys?: { ref?: string; quantity?: number };
       /** What the shopper said they would spend. */
       budget?: number | null;
+      /** What the request says about new or second-hand. */
+      condition?: "new" | "secondhand" | "any" | null;
+      caveat?: string | null;
     },
   ) {}
 
@@ -43,6 +46,7 @@ class ScriptedLlm implements LlmClient {
         constraints: [],
         preferences: ["warm"],
         budget_minor: this.opts.budget === undefined ? 5000 : this.opts.budget,
+        condition: this.opts.condition ?? null,
       } as T;
     }
     return {
@@ -52,6 +56,7 @@ class ScriptedLlm implements LlmClient {
         this.opts.chosenId === null
           ? "Neither candidate is a jumper warm enough for the brief."
           : "Warmest option within budget, and the only one in merino.",
+      caveat: this.opts.caveat ?? null,
       criteria: [{ name: "warmth", weight: 0.6 }],
       alternatives_rejected: (this.opts.rejected ?? []).map((r) => ({
         product_id: quoteIdFor(r.product_id),
@@ -259,7 +264,12 @@ describe("startRun — happy path", () => {
   });
 
   it("tells everyone who chooses about saved preferences, and records them", async () => {
-    const shopper = { shopping_for: "women" as const, size: "UK 12", notes: null };
+    const shopper = {
+      shopping_for: "women" as const,
+      size: "UK 12",
+      notes: null,
+      new_only: false,
+    };
     const go = async (over: object) => {
       const llm = new ScriptedLlm({ chosenId: "uk:jumper" });
       const { runId } = await startRun({
@@ -295,6 +305,41 @@ describe("startRun — happy path", () => {
     const plain = await go({});
     expect(plain.told.intent).toBe("a warm wool jumper");
     expect(plain.recorded).toBeNull();
+  });
+
+  it.each([
+    // [the request, the saved setting, what the search is held to]
+    [null, true, "new"],
+    [null, false, null],
+    ["secondhand", true, "secondhand"],
+    ["any", true, null],
+    ["new", false, "new"],
+  ] as const)("asked for %s with new only %s, looks for %s", async (condition, new_only, held) => {
+    const llm = new ScriptedLlm({ chosenId: "uk:jumper", condition, caveat: " It is pre-owned. " });
+    const { runId } = await startRun({
+      db,
+      llm,
+      payments: new FakePaymentHandler(),
+      sources,
+      policy,
+      brief: "a warm wool jumper",
+      region: "uk",
+      mode: "sandbox",
+      listener: capture,
+      shopper: { shopping_for: null, size: null, notes: null, new_only },
+    });
+    const payload = (type: string) =>
+      JSON.parse(
+        db
+          .select()
+          .from(events)
+          .all()
+          .find((e) => e.runId === runId && e.type === type)?.payloadJson ?? "{}",
+      );
+    expect(payload("brief.parsed").intent.condition).toBe(held);
+    expect(payload("analyst.decided").caveat).toBe("It is pre-owned.");
+    // Applied by code, so nothing is added to what the models read.
+    expect(llm.told.intent).toBe("a warm wool jumper");
   });
 
   // The region is a hard boundary, not a ranking preference: a USD product must

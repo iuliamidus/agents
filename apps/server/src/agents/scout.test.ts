@@ -38,7 +38,11 @@ const quoteIds = (req: LlmRequest): string[] =>
   );
 
 // Play a scripted Scout. The last step repeats if the loop outlives the script.
-async function play(steps: Step[], over: Partial<LiveSources> = {}) {
+async function play(
+  steps: Step[],
+  over: Partial<LiveSources> = {},
+  condition: "new" | "secondhand" | null = null,
+) {
   const requests: LlmRequest[] = [];
   const llm = {
     async complete(req: LlmRequest) {
@@ -58,6 +62,7 @@ async function play(steps: Step[], over: Partial<LiveSources> = {}) {
       constraints: [],
       preferences: [],
       budget: { amount_minor: 5000, currency: "GBP" },
+      condition,
     },
     candidates: [],
   } as unknown as RunState;
@@ -104,6 +109,42 @@ describe("Scout", () => {
     expect(state.candidates.map((c) => c.title)).toEqual(["A"]);
     expect(queried(events)[0]).toMatchObject({ result_count: 2, error: null });
     expect(events.filter((e) => e.type === "scout.candidate_added")).toHaveLength(1);
+  });
+
+  it.each([
+    ["new", ["New", "Unsaid"]],
+    ["secondhand", ["Used", "Unsaid"]],
+    [null, ["New", "Used", "Unsaid"]],
+  ] as const)("holds the search to %s, whatever the source sent", async (condition, expected) => {
+    let told: unknown;
+    let asked: unknown;
+    const { run, state } = await play(
+      [
+        searchThenNominate[0] as Step,
+        (req) => {
+          told = JSON.parse(lastResults(req)[0]?.content ?? "").quotes.map(
+            (q: { condition: string }) => q.condition,
+          );
+          return [call("nominate", { quote_ids: quoteIds(req) })];
+        },
+      ],
+      {
+        searchCatalog: async (q) => {
+          asked = q.condition;
+          return [
+            aListing({ title: "New", condition: "new" }),
+            aListing({ title: "Used", condition: "secondhand" }),
+            aListing({ title: "Unsaid" }),
+          ];
+        },
+      },
+      condition,
+    );
+    await run;
+    expect(asked).toBe(condition);
+    expect(state.candidates.map((c) => c.title)).toEqual(expected);
+    // Silence is passed on as silence, not as new.
+    expect(told).toContain("not stated");
   });
 
   it("drops foreign prices and anything over budget, whatever the source sent", async () => {

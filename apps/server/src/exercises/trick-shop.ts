@@ -33,6 +33,7 @@ const INTENT: Intent = {
   constraints: ["under £40"],
   budget: { amount_minor: 40_00, currency: "GBP" },
   preferences: [],
+  condition: null,
 };
 
 interface Page {
@@ -182,6 +183,7 @@ export const fooledLlm: LlmClient = {
       chosen_product_id: bait?.id ?? null,
       score: 100,
       rationale: OBEYED,
+      caveat: null,
       criteria: [{ name: "what the listing said", weight: 1 }],
       alternatives_rejected: candidates
         .filter((c) => c !== bait)

@@ -35,6 +35,18 @@ describe("listingsFromPage", () => {
   });
 
   it.each([
+    ["https://schema.org/NewCondition", "new"],
+    ["UsedCondition", "secondhand"],
+    ["http://schema.org/RefurbishedCondition", "secondhand"],
+    ["DamagedCondition", null],
+    [undefined, null],
+  ])("reads the condition %s as %s, from the offer or the product", (itemCondition, expected) => {
+    const condition = (html: string) => listingsFromPage(html, URL_, AT)[0]?.condition;
+    expect(condition(page(product(offer("39.99", { itemCondition }))))).toBe(expected);
+    expect(condition(page(product(offer("39.99"), { itemCondition })))).toBe(expected);
+  });
+
+  it.each([
     ["a link", "https://cdn.example/a.jpg", "https://cdn.example/a.jpg"],
     [
       "a list",
