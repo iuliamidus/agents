@@ -147,7 +147,7 @@ with events written alongside, rather than being rebuilt from them (rule 2):
 
 | Step | Reads | Hands on |
 |---|---|---|
-| Intent | the brief, and any saved preferences | item, constraints, preferences, budget |
+| Intent | the brief, and any saved preferences | item, constraints, preferences, budget, and new or second-hand if either was asked for |
 | Scout | the intent; live sources | nominated quotes |
 | Analyst | the intent; the quotes | one `quote_id`, or a decline |
 | Treasurer | the chosen quote | a checkout request: `quote_id` + quantity |
@@ -220,7 +220,7 @@ schema.
 3. `scout.source_queried` (scout) — one per live search or page read, with the real source type and result count.
 4. `scout.candidate_added` (scout) — one per nominated candidate. **Changed:** carries the full `Quote`.
 5. `analyst.shortlisted` (analyst) — scored candidates against weighted criteria.
-6. `analyst.decided` (analyst) — the chosen `quote_id`, the rationale, and every rejected alternative with a reason.
+6. `analyst.decided` (analyst) — the chosen `quote_id`, the rationale, a `caveat` (what to know before paying, or null), and every rejected alternative with a reason.
 7. `treasurer.store_checked` (treasurer) — **new:** the quote against what the shop itself says.
 8. `guardian.requoted` (guardian) — **new:** the price and availability fetched again, next to the original.
 9. `guardian.evaluated` (guardian) — all seven verdicts and the combined decision.

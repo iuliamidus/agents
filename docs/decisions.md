@@ -371,3 +371,15 @@ Decided and documented; not built yet. This is W3b.
 - **The Guardian's step says no AI was used in it,** which is the point of it. The exception is a run that carries on after a person's yes: the Treasurer is asked again there, and that call is counted in it.
 - **Runs from before today show no cost,** because none was recorded. An estimate would look like a record.
 - **Not compared with a real bill yet.** The arithmetic is tested against the published prices, but no real run has been recorded since. List prices also leave out any discount.
+
+### New or second-hand, and a caveat beside the button (2027-01-01)
+
+- **Why:** the first real run with recorded costs (36 s, 9.1¢) chose a pre-owned jumper. The Analyst had noticed and said so, but only inside its rationale, and the final card showed a picture, a price and a checkout link.
+- **The caveat is now its own field** on `analyst.decided`, shown above the checkout link and on the card where a person approves. Null means the Analyst had nothing to add.
+- **The card also says what the listing says,** from the source's data: "Listed as new", "Listed as second-hand", or that we don't know. So this doesn't depend on the Analyst remembering.
+- **"Listed as", because the label can be wrong.** Shopify publishes `condition` and can filter on it, but its docs mark the field as inferred. Tried live: most labels looked right, and a few items from shops that sell used clothes were marked new.
+- **"New only" is a saved preference that code applies,** in the Shopify search and again on everything that comes back. The model reads only what the request itself says: a request for second-hand, or for either, overrides the saved setting.
+- **A listing that doesn't state its condition stays in,** marked "not stated". Dropping those would lose most shops found on the web, and calling them new would be a guess.
+- **Refurbished counts as second-hand.** Damaged could be either, so it counts as not stated.
+- **No prompt in Langfuse changed.** The new instructions are in the output schemas, in code.
+- **Not tried with real agents yet.** How good the Analyst's caveats are is unmeasured.
