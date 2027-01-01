@@ -126,6 +126,10 @@ const AnalystDecided = defineEvent("analyst.decided", "analyst", {
     score: z.number(),
   }),
   rationale: z.string(),
+  // What the shopper should know before paying, such as "it is pre-owned". On its own
+  // so it can be shown beside the button, not buried in the reasoning. Null when there
+  // is nothing, and on runs before 2027-01-01, where the rationale may hold one.
+  caveat: z.string().min(1).nullable().default(null),
   criteria: z.array(Criterion),
   alternatives_rejected: z.array(RejectedCandidate),
 });

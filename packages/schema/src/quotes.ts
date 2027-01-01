@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Money } from "./primitives";
+import { Condition, Money } from "./primitives";
 
 // A coarse availability signal, and the subset of ACP's availability_status we
 // model. Richer states (backorder, pre_order) are a deliberate omission.
@@ -65,6 +65,9 @@ export const Quote = z.object({
   // Whether the shop posts from the shopper's own country. From abroad, postage and
   // import charges can be extra. Null when we can't tell.
   ships_from_home: z.boolean().nullable().default(null),
+  // As the listing has it. Shopify works some of these out itself and can be wrong, so
+  // it is something we were told, not something we know.
+  condition: Condition.nullable().default(null),
   // When the source answered, never when we stored it.
   fetched_at: z.string().datetime(),
 });

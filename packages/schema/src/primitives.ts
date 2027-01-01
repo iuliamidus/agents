@@ -52,12 +52,19 @@ export function currencyForRegion(region: Region): string {
 export const Rail = z.enum(["acp", "card"]);
 export type Rail = z.infer<typeof Rail>;
 
+// New or used. `null` wherever this appears means nobody said, which is not "new".
+export const Condition = z.enum(["new", "secondhand"]);
+export type Condition = z.infer<typeof Condition>;
+
 // The structured intent extracted from a free-text brief (emitted in brief.parsed).
 export const Intent = z.object({
   item: z.string(),
   constraints: z.array(z.string()),
   budget: Money.nullable(),
   preferences: z.array(z.string()),
+  // The only condition worth showing this shopper, or null for either. Code holds the
+  // search to it. Runs before 2027-01-01 never asked.
+  condition: Condition.nullable().default(null),
 });
 export type Intent = z.infer<typeof Intent>;
 
@@ -68,6 +75,7 @@ export const Shopper = z.object({
   size: z.string().trim().min(1).max(60).nullable(),
   // Likes and dislikes in their own words, such as "no polyester".
   notes: z.string().trim().min(1).max(200).nullable(),
+  new_only: z.boolean().default(false),
 });
 export type Shopper = z.infer<typeof Shopper>;
 

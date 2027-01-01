@@ -20,6 +20,7 @@ const quote = {
   checkout_url: "https://acme.example/buy/1:1",
   image_url: "https://cdn.example/kettle.jpg",
   ships_from_home: null,
+  condition: "new",
   fetched_at: "2026-07-20T09:59:00.000Z",
 };
 const action = {
@@ -75,6 +76,7 @@ const samples: Record<string, unknown> = {
         constraints: ["under £50"],
         budget: money,
         preferences: ["fast boil"],
+        condition: null,
       },
     },
   },
@@ -119,6 +121,7 @@ const samples: Record<string, unknown> = {
         score: 0.8,
       },
       rationale: "Cheapest fast-boil model within budget.",
+      caveat: null,
       criteria: [{ name: "price", weight: 0.6 }],
       alternatives_rejected: [
         {
@@ -327,13 +330,17 @@ describe("validateEvent", () => {
   // currency therefore has to be recoverable from the trail itself, including
   // when the brief named no budget at all.
   it("keeps a shopper's preferences on run.created, and still reads runs without any", () => {
-    const shopper = { shopping_for: "women", size: "UK 12", notes: null };
+    const shopper = { shopping_for: "women", size: "UK 12", notes: null, new_only: true };
     const read = (over: object) => {
       const result = validateEvent(withPayload("run.created", over));
       return result.ok && result.event.type === "run.created" && result.event.payload.shopper;
     };
     expect(read({ shopper })).toEqual(shopper);
     expect(read({ shopper: undefined })).toBeNull();
+    expect(read({ shopper: { ...shopper, new_only: undefined } })).toEqual({
+      ...shopper,
+      new_only: false,
+    });
     expect(read({ shopper: { ...shopper, size: "" } })).toBe(false);
   });
 
@@ -440,8 +447,12 @@ it("lets a call's cost be unknown, but never negative or part of a millionth", (
 
 describe("a quote's picture", () => {
   it("is null on quotes saved before there were any, as is where it ships from", () => {
-    const { image_url, ships_from_home, ...old } = quote;
-    expect(Quote.parse(old)).toMatchObject({ image_url: null, ships_from_home: null });
+    const { image_url, ships_from_home, condition, ...old } = quote;
+    expect(Quote.parse(old)).toMatchObject({
+      image_url: null,
+      ships_from_home: null,
+      condition: null,
+    });
   });
 
   it("must be an https link", () => {
@@ -450,4 +461,15 @@ describe("a quote's picture", () => {
     );
     expect(Quote.safeParse({ ...quote, image_url: "data:image/svg+xml,x" }).success).toBe(false);
   });
+});
+
+it("keeps the Analyst's caveat, and reads decisions made before there was one", () => {
+  const sample = samples["analyst.decided"] as { payload: object };
+  const caveatOf = (over: object) => {
+    const r = validateEvent({ ...sample, payload: { ...sample.payload, ...over } });
+    return r.ok && r.event.type === "analyst.decided" ? r.event.payload.caveat : "invalid";
+  };
+  expect(caveatOf({ caveat: "It is pre-owned." })).toBe("It is pre-owned.");
+  expect(caveatOf({ caveat: undefined })).toBeNull();
+  expect(caveatOf({ caveat: "" })).toBe("invalid");
 });

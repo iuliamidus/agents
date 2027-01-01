@@ -47,6 +47,7 @@ export const aQuote = (minor = 4000, over: Partial<Quote> = {}): Quote => ({
   checkout_url: "https://shop.example/cart/1:1",
   image_url: null,
   ships_from_home: null,
+  condition: null,
   fetched_at: "2027-01-04T11:59:00.000Z",
   ...over,
 });
