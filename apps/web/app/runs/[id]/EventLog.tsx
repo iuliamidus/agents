@@ -1,7 +1,7 @@
 import { money, summarize } from "@/lib/events";
-import { STEP_NAMES, duration, runSteps } from "@/lib/steps";
+import { STEP_NAMES, costly, duration, runSteps } from "@/lib/steps";
 import type { Event } from "@openhouse/schema";
-import { DownloadRecord } from "./Steps";
+import { DownloadRecord, RunCost } from "./Steps";
 import { TrickCard } from "./TrickCard";
 
 // The plain renderer: a run as a list of events.
@@ -135,11 +135,15 @@ export function EventLog({ events }: { events: Event[] }) {
               <dd className="text-zinc-500">
                 {s.result}
                 {s.ms !== null && `, ${duration(s.ms)}`}
+                {s.cost && s.cost.calls > 0 && `, ${costly(s.cost)}`}
               </dd>
             </div>
           ))}
         </dl>
       )}
+      <div className="mt-4 text-sm [&>p]:text-zinc-500">
+        <RunCost events={events} />
+      </div>
       <DownloadRecord events={events} />
       <ol className="mt-6 space-y-1">
         {events.map((event) => (

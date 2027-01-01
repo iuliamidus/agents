@@ -4,7 +4,7 @@ import { ApprovalCard, openQuestion } from "@/app/runs/[id]/ApprovalCard";
 import { DecisionCard, HandoffCard } from "@/app/runs/[id]/EventLog";
 import { OtherFinds } from "@/app/runs/[id]/OtherFinds";
 import { ProductCard } from "@/app/runs/[id]/ProductCard";
-import { DownloadRecord, Entries, StepStrip, Took } from "@/app/runs/[id]/Steps";
+import { DownloadRecord, Entries, RunCost, StepStrip, Took } from "@/app/runs/[id]/Steps";
 import { TrickCard } from "@/app/runs/[id]/TrickCard";
 import { isStaged, money, summarize } from "@/lib/events";
 import { STEPS, STEP_NAMES, type StepId, runSteps } from "@/lib/steps";
@@ -755,6 +755,7 @@ function PanelBody({
     return (
       <>
         <Ending events={events} />
+        <RunCost events={events} />
         <DownloadRecord events={events} />
       </>
     );
@@ -765,6 +766,7 @@ function PanelBody({
       <>
         <h2>The record</h2>
         <p>Every step is written down as it happens. Open any line to see the exact entry.</p>
+        <RunCost events={events} />
         <DownloadRecord events={events} />
         <Entries
           events={events}

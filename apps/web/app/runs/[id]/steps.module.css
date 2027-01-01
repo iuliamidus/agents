@@ -46,6 +46,12 @@
   color: #b9d3d6;
   font-size: 14px;
 }
+.strip small {
+  display: block;
+  color: #b9d3d6;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
 .strip button[data-state="now"] span {
   color: #ffb68a;
 }

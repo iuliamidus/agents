@@ -89,7 +89,7 @@ Every event shares one **envelope** and is discriminated by `type`:
 - `actor` is pinned per event type with `z.literal` (e.g. `guardian.evaluated`
   must have `actor: "guardian"`), so a mislabeled event fails validation.
 
-The 19 lifecycle events are defined once and exposed **two ways**:
+The 20 events are defined once and exposed **two ways**:
 
 - `eventSchemas` — a `Record<type, ZodSchema>` registry. `validateEvent(input)`
   dispatches on `input.type` through this map. Used at every app edge (agent

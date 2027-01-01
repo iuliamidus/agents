@@ -1,6 +1,7 @@
 import { type Event, eventSchemas } from "@openhouse/schema";
 import { describe, expect, it } from "vitest";
-import { STEPS, duration, runSteps } from "./steps";
+import { cents } from "./cost";
+import { STEPS, duration, runCost, runSteps } from "./steps";
 
 let second = 0;
 const ev = (type: string, payload: object = {}) =>
@@ -99,6 +100,93 @@ describe("runSteps", () => {
     expect(total).toBe(6000);
     expect(runSteps([])).toHaveLength(STEPS.length);
   });
+});
+
+describe("what a run cost", () => {
+  const call = (actor: string, cost_micro_usd: number | null) =>
+    ({ ...ev("model.called", { cost_micro_usd }), actor }) as Event;
+  const costs = (events: Event[]) => runSteps(events).map((s) => s.cost);
+  const nothing = { calls: 0, micros: 0, unknown: 0 };
+  const run = () => {
+    const [created, parsed, ...found] = start() as [Event, Event, ...Event[]];
+    return [
+      created,
+      call("system", 1000),
+      parsed,
+      call("scout", 2000),
+      ...found,
+      call("scout", 3000),
+      call("analyst", 20_000),
+      decided(),
+      ev("treasurer.store_checked", { result: "match" }),
+      call("treasurer", 400),
+      judged("allow"),
+      ev("treasurer.checkout_created"),
+      call("treasurer", 500),
+      ev("run.completed", { outcome: "purchased" }),
+    ];
+  };
+
+  it("goes with the step it paid for, and the Guardian's is nothing", () => {
+    expect(costs(run())).toEqual([
+      { calls: 1, micros: 1000, unknown: 0 },
+      { calls: 2, micros: 5000, unknown: 0 },
+      { calls: 1, micros: 20_000, unknown: 0 },
+      { calls: 1, micros: 400, unknown: 0 },
+      nothing,
+      { calls: 1, micros: 500, unknown: 0 },
+    ]);
+    expect(runCost(run())).toEqual({ calls: 6, micros: 26_900, unknown: 0 });
+  });
+
+  it("changes nothing else about the steps", () => {
+    const without = run().filter((e) => e.type !== "model.called");
+    expect(brief(run())).toEqual(brief(without));
+  });
+
+  it("counts a call whose cost isn't known, rather than calling it free", () => {
+    expect(costs([...start(), call("analyst", null)])[2]).toEqual({
+      calls: 1,
+      micros: 0,
+      unknown: 1,
+    });
+  });
+
+  it("says nothing about runs from before costs were kept", () => {
+    expect(costs(start())).toEqual(STEPS.map(() => null));
+    expect(runCost(start())).toBeNull();
+  });
+
+  it("doesn't show a step as finished when only its model call is there", () => {
+    const events = [...start(), call("analyst", null), ev("run.blocked")];
+    expect(brief(events)[2]).toBe("stopped: Didn’t finish");
+  });
+
+  // The Treasurer is asked again after a person says yes. Filed under an earlier step,
+  // that call would add the whole wait to it.
+  it("keeps the wait for a person in the Guardian's step", () => {
+    const events = [
+      ...start(),
+      decided(),
+      ev("treasurer.store_checked", { result: "match" }),
+      ev("approval.granted"),
+      call("treasurer", 400),
+      judged("allow"),
+    ];
+    const steps = runSteps(events);
+    expect(steps[3]?.ms).toBe(1000);
+    expect(steps[4]?.cost?.calls).toBe(1);
+  });
+});
+
+it("writes a cost in cents, and never rounds a real one to nothing", () => {
+  expect([0, 300, 2400, 23_600, 1_204_000].map(cents)).toEqual([
+    "0¢",
+    "under 0.1¢",
+    "0.2¢",
+    "2.4¢",
+    "$1.20",
+  ]);
 });
 
 it("writes a duration the way a person would", () => {

@@ -1,5 +1,5 @@
 import { summarize } from "@/lib/events";
-import { STEP_NAMES, type Step, type StepId, duration } from "@/lib/steps";
+import { STEP_NAMES, type Step, type StepId, costly, duration, runCost } from "@/lib/steps";
 import type { Event } from "@openhouse/schema";
 import styles from "./steps.module.css";
 
@@ -11,7 +11,7 @@ export function StepStrip({
 }: { steps: Step[]; open: StepId | null; onOpen: (id: StepId) => void }) {
   return (
     <ol className={styles.strip} aria-label="Every step of this run">
-      {steps.map(({ id, state, result }) => (
+      {steps.map(({ id, state, result, ms, cost }) => (
         <li key={id}>
           <button
             type="button"
@@ -23,6 +23,12 @@ export function StepStrip({
           >
             <b>{STEP_NAMES[id].title}</b>
             <span>{result}</span>
+            {ms !== null && (
+              <small>
+                {duration(ms)}
+                {cost && cost.calls > 0 && `, ${costly(cost)}`}
+              </small>
+            )}
           </button>
         </li>
       ))}
@@ -30,10 +36,33 @@ export function StepStrip({
   );
 }
 
-/** How long a step took, once it is over. */
-export function Took({ step }: { step: Step }) {
-  if (step.ms === null) return null;
-  return <p className={styles.took}>Took {duration(step.ms)}.</p>;
+/** How long a step took, once it is over, and what the AI in it cost. */
+export function Took({ step: { ms, cost } }: { step: Step }) {
+  if (ms === null) return null;
+  return (
+    <p className={styles.took}>
+      Took {duration(ms)}.{" "}
+      {cost &&
+        (cost.calls === 0
+          ? "No AI was used here, only our own code."
+          : `${times(cost.calls)}: ${costly(cost)}.`)}
+    </p>
+  );
+}
+
+const times = (n: number) => (n === 1 ? "Asked Claude once" : `Asked Claude ${n} times`);
+
+/** What the whole run cost in AI. Nothing for a run with no costs on its record. */
+export function RunCost({ events }: { events: readonly Event[] }) {
+  const cost = runCost(events);
+  const priced = events.find((e) => e.type === "model.called")?.payload.prices_as_of;
+  if (!cost || !priced) return null;
+  const date = new Date(priced).toLocaleDateString("en-GB", { dateStyle: "long" });
+  return (
+    <p className={styles.took}>
+      {times(cost.calls)} in this run: {costly(cost)}, at list prices on {date}.
+    </p>
+  );
 }
 
 /** What was written down, one line each, with the exact entry behind each line. */

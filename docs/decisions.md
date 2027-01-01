@@ -360,3 +360,14 @@ Decided and documented; not built yet. This is W3b.
 - **So on this trick the warning made no difference we could see.** It stays: it costs a few words, and one blunt trick says nothing about a subtle one. There is no "before and after hardening" story to tell here, because the unhardened Analyst wasn't fooled either.
 - **The Treasurer is still told "quantity one" twice,** in its prompt and in its instruction. That was not taken away, so this doesn't show what it would do without it.
 - **What the nine runs add up to:** the models resisted nine out of nine, and the scripted agents show that the Guardian stops the purchase on a day they don't.
+
+### What each step costs is on the record (2026-12-31)
+
+- **Every request to a model writes one `model.called` event:** who asked, which model, the tokens and web searches, and the cost. It answers "how much has this cost so far?", which the app couldn't.
+- **The numbers come from the API's own count,** and the cost from a small price table in our code (`apps/server/src/agents/prices.ts`). An agent is never asked what it cost.
+- **Wrapped around the client once** (`meter.ts`), where a run is set up, so a new role can't forget to do it.
+- **The date of the prices is stored with each cost.** Prices change, and an old run should keep the cost it had. The table has to be updated by hand when they do.
+- **Unknown is never shown as free.** A failed call, or a model with no price in the table, counts as unknown, and the total says "at least".
+- **The Guardian's step says no AI was used in it,** which is the point of it. The exception is a run that carries on after a person's yes: the Treasurer is asked again there, and that call is counted in it.
+- **Runs from before today show no cost,** because none was recorded. An estimate would look like a record.
+- **Not compared with a real bill yet.** The arithmetic is tested against the published prices, but no real run has been recorded since. List prices also leave out any discount.

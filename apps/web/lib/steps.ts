@@ -1,4 +1,5 @@
 import type { Event, EventTypeName } from "@openhouse/schema";
+import { cents } from "./cost";
 import { money } from "./events";
 
 // A run in six steps, each with its result in a few words. Worked out from the
@@ -32,7 +33,7 @@ export const STEP_NAMES: Record<StepId, { title: string; does: string }> = {
 };
 
 // A new event type is a type error here until someone decides which step it belongs to.
-const STEP_OF: Record<EventTypeName, StepId> = {
+const STEP_OF: Record<Exclude<EventTypeName, "model.called">, StepId> = {
   "run.created": "request",
   "brief.parsed": "request",
   "scout.source_queried": "search",
@@ -54,6 +55,45 @@ const STEP_OF: Record<EventTypeName, StepId> = {
   "run.blocked": "ending",
 };
 
+type Call = Extract<Event, { type: "model.called" }>;
+const isCall = (e: Event): e is Call => e.type === "model.called";
+
+/**
+ * Which step each event belongs to, in order. A model call goes with the agent that
+ * made it. The Treasurer works across three steps, so its calls go with whichever one
+ * the run had got to.
+ */
+function placed(events: readonly Event[]): StepId[] {
+  let at: StepId = "request";
+  return events.map((e) => {
+    if (e.type !== "model.called") at = STEP_OF[e.type];
+    else if (e.actor === "scout") at = "search";
+    else if (e.actor === "analyst") at = "choice";
+    return at;
+  });
+}
+
+export interface Cost {
+  /** Requests to a model. */
+  calls: number;
+  /** Millionths of a US dollar, for the calls whose cost is known. */
+  micros: number;
+  /** Calls whose cost isn't known. They may not have been free. */
+  unknown: number;
+}
+
+/** What a whole run cost. Null for a run from before costs were kept, or with no AI in it. */
+export function runCost(events: readonly Event[]): Cost | null {
+  const calls = events.filter(isCall);
+  return calls.length > 0 ? sum(calls) : null;
+}
+
+const sum = (calls: readonly Call[]): Cost => ({
+  calls: calls.length,
+  micros: calls.reduce((n, c) => n + (c.payload.cost_micro_usd ?? 0), 0),
+  unknown: calls.filter((c) => c.payload.cost_micro_usd === null).length,
+});
+
 export interface Step {
   id: StepId;
   /** `skipped`: the run ended without needing it. */
@@ -63,28 +103,36 @@ export interface Step {
   events: Event[];
   /** From the end of the step before to the end of this one. Null until it is over. */
   ms: number | null;
+  /** Null when this run has no costs on its record. */
+  cost: Cost | null;
 }
 
 export function runSteps(events: readonly Event[]): Step[] {
   const last = events.at(-1);
   const over = last?.type === "run.completed" || last?.type === "run.blocked";
-  const reached = last ? STEPS.indexOf(STEP_OF[last.type]) : -1;
+  const stepOf = placed(events);
+  const now = stepOf.at(-1);
+  const reached = now ? STEPS.indexOf(now) : -1;
+  const costed = runCost(events) !== null;
   let clock = events[0] ? Date.parse(events[0].ts) : 0;
 
   return STEPS.map((id, i) => {
-    const mine = events.filter((e) => STEP_OF[e.type] === id);
+    const mine = events.filter((_, j) => stepOf[j] === id);
+    // What a call cost says nothing about how the step went.
+    const news = mine.filter((e) => !isCall(e));
     const end = mine.at(-1);
     let state: Step["state"];
     if (!end) state = over || i < reached ? "skipped" : "waiting";
     else if (i === reached && !over) state = "now";
-    else state = refused(mine) ? "stopped" : "done";
+    else state = news.length === 0 || refused(news) ? "stopped" : "done";
     let ms: number | null = null;
     if (end && state !== "now") {
       ms = Math.max(0, Date.parse(end.ts) - clock);
       clock = Date.parse(end.ts);
     }
-    const result = end ? resultOf(id, mine) : state === "skipped" ? "Not needed" : "Not yet";
-    return { id, state, result, events: mine, ms };
+    let result = state === "skipped" ? "Not needed" : "Not yet";
+    if (end) result = state !== "now" && news.length === 0 ? "Didn’t finish" : resultOf(id, news);
+    return { id, state, result, events: mine, ms, cost: costed ? sum(mine.filter(isCall)) : null };
   });
 }
 
@@ -167,6 +215,12 @@ function guardianSaid(mine: readonly Event[]): string {
     default:
       return "Checking";
   }
+}
+
+/** "2.4¢", "at least 2.4¢", "cost not known". */
+export function costly({ micros, unknown }: Cost): string {
+  if (unknown === 0) return cents(micros);
+  return micros > 0 ? `at least ${cents(micros)}` : "cost not known";
 }
 
 /** "0.4 s", "12 s", "2 min 5 s". */

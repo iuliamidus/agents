@@ -246,6 +246,9 @@ const beats: Beats = {
     stage.dolls.concierge.arms = "idle";
   },
 
+  // Paperwork. It goes in the archive, and nobody acts it out.
+  *"model.called"() {},
+
   *"run.completed"(stage) {
     stage.sendHome("guardian", "treasurer");
     yield* stage.hop(...DOLLS);

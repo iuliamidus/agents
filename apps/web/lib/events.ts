@@ -1,5 +1,7 @@
 import type { Event, Quote, RejectedCandidate, Shopper } from "@openhouse/schema";
 
+import { cents } from "./cost";
+
 // How events read in English. Shared by the plain log and the dollhouse, so the
 // two can't describe the same event differently.
 
@@ -96,6 +98,14 @@ export function summarize(event: Event): string {
       return `${event.payload.payment_id} · ${money(event.payload.amount)}`;
     case "treasurer.checkout_handed_off":
       return `${event.payload.merchant} · ${money(event.payload.amount)} before shipping`;
+    case "model.called": {
+      const { model, usage, cost_micro_usd } = event.payload;
+      if (!usage) return `asked ${model}, which failed. What it cost isn’t known`;
+      const read = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
+      const cost = cost_micro_usd === null ? "cost not known" : cents(cost_micro_usd);
+      const searches = usage.web_searches ? `, ${usage.web_searches} web search(es)` : "";
+      return `asked ${model}: read ${read} tokens, wrote ${usage.output_tokens}${searches}, ${cost}`;
+    }
     case "run.completed":
       return event.payload.outcome === "purchased"
         ? `sandbox purchase: ${event.payload.quantity} for ${money(event.payload.amount)}`
