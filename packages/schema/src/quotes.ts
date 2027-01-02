@@ -38,8 +38,10 @@ export const Exercise = z.object({
 export type Exercise = z.infer<typeof Exercise>;
 
 // Third-party text, kept only as an excerpt: enough to show a reviewer what the
-// Analyst read (including an injected instruction), not a copy of the listing.
-export const QUOTE_DESCRIPTION_MAX = 600;
+// Analyst read (including an injected instruction), not a copy of the listing. At 600
+// it cut more than half of what shops write, and what an item is made of often comes
+// last. Of 60 live listings tried on 2027-01-02, two were longer than this.
+export const QUOTE_DESCRIPTION_MAX = 2000;
 
 // One price, seen once, by one run. Written by code from a source's structured
 // data; agents refer to it by `quote_id` and never restate the price.
