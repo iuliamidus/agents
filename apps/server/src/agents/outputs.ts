@@ -60,13 +60,13 @@ export const AnalystOutput = z.object({
   rationale: z
     .string()
     .describe(
-      "Why this item, referring to the specific need it meets — or, when declining, what every candidate lacks. Two or three sentences",
+      "Why this item, referring to the specific need it meets — or, when declining, what every candidate lacks. Two or three sentences. State as fact only what the listing says",
     ),
   caveat: z
     .string()
     .nullable()
     .describe(
-      "What the shopper should know before paying for the chosen item, in one plain sentence of at most 25 words: second-hand, condition not stated, something the brief asked for that it lacks or the listing doesn't confirm. It is shown beside the button to pay. Null if there is nothing, or when declining",
+      "What the shopper should know before paying for the chosen item, in one plain sentence of at most 25 words: second-hand, condition not stated, something the brief asked for that it lacks or the listing doesn't confirm. It is shown beside the button to pay, so use only what this candidate's own fields say, never what such items are usually like, not even as a 'may be'. If something that matters isn't there, say only that the listing doesn't mention it, unless description_cut_short is true: then the rest may say, so leave it out. Its size and colour are already shown, so leave them out unless the brief asked for different ones. Null if there is nothing that would change a careful shopper's mind, or when declining",
     ),
   criteria: z
     .array(z.object({ name: z.string(), weight: z.number() }))
@@ -80,7 +80,7 @@ export const AnalystOutput = z.object({
         reason: z
           .string()
           .describe(
-            "The deciding reason in one sentence of at most 20 words, not 'not the best fit'",
+            "The deciding reason in one sentence of at most 20 words, not 'not the best fit'. Check it against the title as well as the description, and where description_cut_short is true don't count anything as missing",
           ),
       }),
     )

@@ -14,8 +14,8 @@
 //   treasurer model      tool use is the surface W7's injection demo needs
 
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Event, Intent, Quote, Shopper } from "@openhouse/schema";
-import { REGIONS, type Region, type RunMode } from "@openhouse/schema";
+import type { Event, Intent, Money, Quote, Shopper } from "@openhouse/schema";
+import { QUOTE_DESCRIPTION_MAX, REGIONS, type Region, type RunMode } from "@openhouse/schema";
 import { z } from "zod/v4";
 import { getPrompt } from "../prompts/index.js";
 import { COUNTRY, type LiveSources } from "../sources/index.js";
@@ -235,7 +235,7 @@ export async function runAnalyst(
         content: JSON.stringify({
           brief: ctx.state.brief,
           saved_preferences: savedPreferences(ctx.state.shopper),
-          intent,
+          intent: { ...intent, budget: intent.budget && inFull(intent.budget) },
           candidates: candidates.map(forModel),
         }),
       },
@@ -441,6 +441,11 @@ function toApiTool(t: Tool): Anthropic.Tool {
   };
 }
 
+// "£40.00", for a model that writes about prices. Given 4000 and told it meant pence,
+// the Analyst once told the shopper that a jumper cost £4,000.
+const inFull = ({ amount_minor, currency }: Money) =>
+  new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(amount_minor / 100);
+
 // What the Analyst sees. The description is third-party text and was already cut
 // to an excerpt when the quote was written, so the trail holds exactly what the
 // model read.
@@ -449,7 +454,9 @@ function forModel(q: Quote) {
     id: q.quote_id,
     title: q.title,
     description: q.description,
-    price_minor: q.price.amount_minor,
+    // Or it would take our cut for the shop's silence.
+    description_cut_short: q.description.length >= QUOTE_DESCRIPTION_MAX,
+    price: inFull(q.price),
     merchant: q.merchant,
     category: q.category,
     availability: q.availability,

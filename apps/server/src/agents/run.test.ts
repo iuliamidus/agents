@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Event, FreshPrice } from "@openhouse/schema";
+import { type Event, type FreshPrice, QUOTE_DESCRIPTION_MAX } from "@openhouse/schema";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type Db, createInMemoryDb } from "../db.js";
 import { events, auditRecords } from "../db/schema.js";
@@ -340,6 +340,58 @@ describe("startRun — happy path", () => {
     expect(payload("analyst.decided").caveat).toBe("It is pre-owned.");
     // Applied by code, so nothing is added to what the models read.
     expect(llm.told.intent).toBe("a warm wool jumper");
+  });
+
+  it("tells the Analyst when we cut a description short, so it isn't read as silence", async () => {
+    const llm = new ScriptedLlm({ chosenId: "uk:jumper" });
+    await startRun({
+      db,
+      llm,
+      payments: new FakePaymentHandler(),
+      sources: {
+        ...sources,
+        searchCatalog: async () => [
+          aListing({ product_ref: "uk:jumper", description: "x".repeat(QUOTE_DESCRIPTION_MAX) }),
+          aListing({ product_ref: "uk:short", description: "All of it." }),
+        ],
+      },
+      policy,
+      brief: "a warm wool jumper",
+      region: "uk",
+      mode: "sandbox",
+      listener: capture,
+    });
+    const { candidates } = JSON.parse(llm.told.analyst ?? "");
+    expect(
+      candidates.map((c: { description_cut_short: boolean }) => c.description_cut_short),
+    ).toEqual([true, false]);
+  });
+
+  it("gives the Analyst prices and the budget written in full, not in pence", async () => {
+    const llm = new ScriptedLlm({ chosenId: "uk:jumper" });
+    await startRun({
+      db,
+      llm,
+      payments: new FakePaymentHandler(),
+      sources: {
+        ...sources,
+        searchCatalog: async () => [
+          aListing({
+            product_ref: "uk:jumper",
+            price: { amount_minor: 4000, currency: "GBP" },
+          }),
+        ],
+      },
+      policy,
+      brief: "a warm wool jumper",
+      region: "uk",
+      mode: "sandbox",
+      listener: capture,
+    });
+    const { intent, candidates } = JSON.parse(llm.told.analyst ?? "");
+    expect(candidates[0]).toMatchObject({ price: "£40.00" });
+    expect(candidates[0]).not.toHaveProperty("price_minor");
+    expect(intent.budget).toMatch(/^£\d+\.\d\d$/);
   });
 
   // The region is a hard boundary, not a ranking preference: a USD product must
