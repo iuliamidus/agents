@@ -383,3 +383,17 @@ Decided and documented; not built yet. This is W3b.
 - **Refurbished counts as second-hand.** Damaged could be either, so it counts as not stated.
 - **No prompt in Langfuse changed.** The new instructions are in the output schemas, in code.
 - **Not tried with real agents yet.** How good the Analyst's caveats are is unmeasured.
+
+### What the Analyst is shown, and whether its words hold up (2027-01-02)
+
+- **Tried with real agents:** a full run with "New only" on (25 s, 8.3¢) found six items, all listed as new. Its caveat said two things the listing didn't: "lightweight fine-gauge" and "blue only".
+- **Tighter instructions stopped the inventions, but not two other mistakes.** In three repeat answers, all three faulted a jumper for not stating its wool content, and one gave a £40.00 price as "£4,000". Both came from what our code handed over, so both were fixed in code.
+- **Descriptions are kept up to 2,000 characters, not 600, with web formatting taken out first.** That jumper's listing ends "92% polyester, 5% wool, 3% elastane", and we had cut it off. Another ends "Holes on back". Of 60 live listings, 43 were cut at 600 and 2 would be now. The cost is more of each shop's text in our log, and about 1.2¢ more per run.
+- **When a description is still cut, the Analyst is told,** so that it doesn't take our cut for the shop's silence.
+- **The Guardian's blocked words now cover the longer text too.** None of the 60 listings contained one.
+- **The Analyst reads prices as "£40.00", not 4000.** The other agents still get minor units.
+- **`analyst:again <run_id> [times]`** gives the real Analyst a saved run's finds again. It saves nothing to the run, and each answer is a paid request of about 5¢.
+- **Tested with three repeat answers and one full run (27 s, 9.3¢).** Every price was right, and the jumper above was rejected for being 5% wool.
+- **One miss, accepted:** an answer called its pick machine washable "unlike most of the secondhand wool pieces here", when three of those six say they can be machine washed. A rationale is the Analyst's own account and can overgeneralise.
+- **Not tested:** whether the caveat speaks up for a second-hand pick. It chose new every time. The card shows "Listed as second-hand" from the shop's data either way.
+- **Left to do:** the prompts in Langfuse still tell the Analyst that amounts are in minor units.
