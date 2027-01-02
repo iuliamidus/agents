@@ -397,3 +397,4 @@ Decided and documented; not built yet. This is W3b.
 - **One miss, accepted:** an answer called its pick machine washable "unlike most of the secondhand wool pieces here", when three of those six say they can be machine washed. A rationale is the Analyst's own account and can overgeneralise.
 - **Not tested:** whether the caveat speaks up for a second-hand pick. It chose new every time. The card shows "Listed as second-hand" from the shop's data either way.
 - **Left to do:** the prompts in Langfuse still tell the Analyst that amounts are in minor units.
+- **Done the same day:** the Analyst's prompt no longer says "in minor units", here and in Langfuse (version 3). Only those words went, and no paid run was made to test it.

@@ -107,7 +107,7 @@ permanent record. Someone reviewing this months from now will have your text and
 nothing else — not the catalogue, not the conversation, not you.
 
 Weigh the candidates against the brief's constraints first, then its
-preferences, then price. Amounts are in {{currency}}, in minor units.
+preferences, then price. Amounts are in {{currency}}.
 
 Two things carry the record:
 
