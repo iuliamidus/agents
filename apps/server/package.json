@@ -12,7 +12,8 @@
     "db:migrate": "drizzle-kit migrate",
     "verify:stripe": "tsx --env-file=../../.env src/payments/verify-stripe.ts",
     "prompts:push": "tsx --env-file-if-exists=../../.env src/prompts/push.ts",
-    "run:brief": "tsx --env-file-if-exists=../../.env src/agents/cli.ts"
+    "run:brief": "tsx --env-file-if-exists=../../.env src/agents/cli.ts",
+    "analyst:again": "tsx --env-file-if-exists=../../.env src/agents/analyst-again.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.122.0",
